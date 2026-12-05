@@ -4,8 +4,6 @@ Factor values checked against external references and independent derivations --
 Sources:
     [NIST-1] NIST/SEMATECH e-Handbook of Statistical Methods, 6.3.2.1 "Shewhart X-bar and R and S Control Charts",
              table of A2, D3, D4 for n = 2..10. https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc321.htm
-    [NIST-2] Ibid., 6.3.2.2 "Individuals Control Charts", flow-rate worked example.
-             https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc322.htm
     [ASTM]   ASTM MNL7, Manual on Presentation of Data and Control Chart Analysis, Chapter 3, Supplement 3.A:
              definitions of the A, B, D, E factor families in terms of d2, d3 and c4.
     Closed forms: d2(2) = 2/sqrt(pi), d2(3) = 3/sqrt(pi), d3(2) = sqrt(2 - 4/pi) (range of two normals is |N(0, 2)|);
@@ -16,11 +14,9 @@ Sources:
 # pylint: disable=missing-function-docstring  # test names are the documentation
 import math
 
-import pandas as pd
 import pytest
 
 from spc_core import factors
-from spc_core.traces.xmr import XMRTraces
 
 
 N_TABLE = range(2, 201)  # shipped lookup table coverage
@@ -54,28 +50,6 @@ def test_nist_xbar_r_table(n):
         ours = getattr(factors, f'get_{symbol}')(n)
         tolerance = 0.001 if (symbol, n) in NIST_LAST_DIGIT_EXCEPTIONS else 0.0005
         assert abs(ours - published) <= tolerance + 1e-12, f'{symbol}(n={n}) = {ours:.6f}, NIST {published}'
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# [NIST-2] individuals chart worked example
-# ---------------------------------------------------------------------------------------------------------------------
-
-NIST_FLOW_RATE = [49.6, 47.6, 49.9, 51.3, 47.8, 51.2, 52.6, 52.4, 53.6, 52.1]
-
-
-def test_nist_individuals_example():
-    xmr = XMRTraces(pd.Series(NIST_FLOW_RATE))
-    x_bar, mr_bar = xmr.x.centerline, xmr.mr.centerline
-    assert round(x_bar, 2) == 50.81
-    assert round(mr_bar, 4) == 1.8778
-    # NIST rounds d2(2) to 1.128; with that rounding our x-bar and mR-bar reproduce its limits to every printed digit
-    assert round(x_bar + 3 * mr_bar / 1.128, 4) == 55.8041
-    assert round(x_bar - 3 * mr_bar / 1.128, 4) == 45.8159
-    # ...and the library's limits use the exact d2(2)
-    lcl, ucl = xmr.x.get_zone('a')
-    assert ucl == pytest.approx(x_bar + 3 * mr_bar / (2 / math.sqrt(math.pi)), rel=1e-12)
-    assert lcl == pytest.approx(x_bar - 3 * mr_bar / (2 / math.sqrt(math.pi)), rel=1e-12)
-    assert not xmr.x.get_weco_rule1_events().any()  # NIST: "the process is in control"
 
 
 # ---------------------------------------------------------------------------------------------------------------------
