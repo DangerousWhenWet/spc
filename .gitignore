@@ -1,3 +1,7 @@
-__pycache__
-.venv
-spc_factors_lookup_table.csv
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
