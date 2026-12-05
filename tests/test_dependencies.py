@@ -4,7 +4,7 @@ import sys
 
 
 CORE_MODULES = ['spc_core', 'spc_core.factors', 'spc_core.traces',
-                'spc_core.traces.xmr', 'spc_core.traces.xr', 'spc_core.traces.xs', 'spc_core.traces.p',
+                'spc_core.charts', 'spc_core.charts.xmr', 'spc_core.rules', 'spc_core.traces.xr', 'spc_core.traces.xs', 'spc_core.traces.p',
                 'spc_core.plotting']
 OPTIONAL_LIBRARIES = ['scipy', 'plotly', 'matplotlib']
 

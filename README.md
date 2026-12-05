@@ -17,6 +17,16 @@ pip install 'spc-core[plotly]'      # + spc_core.plotting.plotly
 pip install 'spc-core[matplotlib]'  # + spc_core.plotting.matplotlib
 ```
 
+## Quick start
+
+```python
+from spc_core.charts import xmr
+
+result = xmr([49.6, 47.6, 49.9, 51.3, 47.8, 51.2, 52.6, 52.4, 53.6, 52.1])
+result.x.center_line, result.x.lcl, result.x.ucl   # natural process limits
+result.to_frame()                                 # one row per point: values, limits, rule signals
+```
+
 See `examples/` for runnable demos.
 
 ## Development

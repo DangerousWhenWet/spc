@@ -167,10 +167,13 @@ PLOT_KWARGS = {'show_weco_rules': [1, 2, 3, 4], 'line_color': 'black', 'mode': '
 
 
 def chart_cases(inputs, xmr_cls, xr_cls, xs_cls, p_cls) -> Dict[str, Callable[[], Any]]:
-    '''Named zero-arg factories building every chart configuration we pin.'''
+    '''
+    Named zero-arg factories building every chart configuration we pin. The legacy XmR cases are only included when
+    `xmr_cls` is given (the legacy XMRTraces no longer exists; spc_core.charts.xmr is checked against them directly).
+    '''
     fixed, variable = inputs['subgroups_fixed'], inputs['subgroups_variable']
     p_fixed, p_variable = inputs['proportions_fixed'], inputs['proportions_variable']
-    return {
+    cases = {
         'xmr_wheeler': lambda: xmr_cls(xmr_series(inputs['xmr_wheeler'])),
         'xmr_shift': lambda: xmr_cls(xmr_series(inputs['xmr_shift'])),
         'xmr_datetime': lambda: xmr_cls(xmr_series(inputs['xmr_datetime'])),
@@ -186,6 +189,7 @@ def chart_cases(inputs, xmr_cls, xr_cls, xs_cls, p_cls) -> Dict[str, Callable[[]
         'p_fixed': lambda: p_cls(frame(p_fixed), 'passed', 'group', subgroup_size=p_fixed['subgroup_size']),
         'p_variable': lambda: p_cls(frame(p_variable), 'passed', 'group'),
     }
+    return cases if xmr_cls else {name: case for name, case in cases.items() if not name.startswith('xmr_')}
 
 
 # (chart case, extra kwargs) pairs whose plotly figure is pinned

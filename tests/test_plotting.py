@@ -8,16 +8,16 @@ import pytest
 
 import _snapshot as snap
 from spc_core.traces.p import PTrace
-from spc_core.traces.xmr import XMRTraces
+from spc_core.charts import xmr
 from spc_core.traces.xr import XRTraces
 from spc_core.traces.xs import XSTraces
 
 
 FIXTURE = json.loads(snap.FIXTURE_PATH.read_text())
-CASES = snap.chart_cases(FIXTURE['inputs'], XMRTraces, XRTraces, XSTraces, PTrace)
+CASES = snap.chart_cases(FIXTURE['inputs'], None, XRTraces, XSTraces, PTrace)
 
 
-@pytest.mark.parametrize('case', sorted(FIXTURE['figures']))
+@pytest.mark.parametrize('case', sorted(set(FIXTURE['figures']) & set(CASES)))
 def test_plotly_figure_matches_legacy(case):
     pytest.importorskip('plotly')
     plotly_backend = importlib.import_module('spc_core.plotting.plotly')
@@ -29,6 +29,20 @@ def test_plotly_figure_matches_legacy(case):
     snap.assert_matches(snap.normalize(snap.figure_dict(figure)), FIXTURE['figures'][case])
 
 
+def test_plotly_xmr_figure_matches_legacy_except_mr_zone_rule_highlights():
+    pytest.importorskip('plotly')
+    plotly_backend = importlib.import_module('spc_core.plotting.plotly')
+    result = xmr(snap.xmr_series(FIXTURE['inputs']['xmr_shift']))
+    figure = snap.normalize(snap.figure_dict(
+        plotly_backend.plot_xmr(result, **snap.PLOT_KWARGS, **snap.FIGURE_CASES['xmr_shift'])))
+    legacy = FIXTURE['figures']['xmr_shift']
+    # by design the mR panel only evaluates rule 1 now, so legacy's mR rule 2-4 highlights (lines on y2) disappear
+    legacy_without_mr_zone_rules = [trace for trace in legacy['data']
+                                    if not (trace['yaxis'] == 'y2' and trace['mode'] == 'lines')]
+    assert len(legacy_without_mr_zone_rules) == len(legacy['data']) - 1
+    snap.assert_matches(figure['data'], legacy_without_mr_zone_rules)
+    snap.assert_matches(figure['layout'], legacy['layout'])
+
 def test_matplotlib_draws_zones_and_data():
     matplotlib = pytest.importorskip('matplotlib')
     matplotlib.use('Agg')
@@ -36,9 +50,14 @@ def test_matplotlib_draws_zones_and_data():
     from spc_core.plotting.matplotlib import draw_spc_matplotlib  # pylint: disable=import-outside-toplevel
 
     fig, ax = plt.subplots()
-    draw_spc_matplotlib(ax, CASES['xmr_shift']().x, y_label='X')
+    result = xmr(snap.xmr_series(FIXTURE['inputs']['xmr_shift']))
+    draw_spc_matplotlib(ax, result.x, y_label='X')
     assert len(ax.get_lines()) == 1 + 7  # data line + upper/lower boundaries of zones A, B, C + centerline
     assert ax.get_ylabel() == 'X'
+    draw_spc_matplotlib(ax, result.mr)
+    zone_a_high, zone_a_low = ax.get_lines()[-8:-6]  # lines are drawn zone by zone (high, low), then the data
+    assert (zone_a_high.get_ydata()[0], zone_a_low.get_ydata()[0]) == (result.mr.ucl, 0)  # zone A = control limits
+    draw_spc_matplotlib(ax, CASES['xr_fixed']().x)  # legacy traces still supported (scalar limits only)
     plt.close(fig)
 
 

@@ -1,6 +1,7 @@
 '''Plotly rendering for SPC charts. Requires the `plotly` extra: pip install 'spc-core[plotly]'.'''
 from dataclasses import dataclass
-from typing import Any, List, Optional, Sequence, Tuple, Union
+from functools import partial
+from typing import Any, Callable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -12,9 +13,9 @@ try:
 except ImportError as exc:
     raise ImportError("spc_core.plotting.plotly requires plotly; install it with: pip install 'spc-core[plotly]'") from exc
 
+from spc_core.charts import Panel, XmRResult
 from spc_core.traces import SPCTrace
 from spc_core.traces.p import PTrace
-from spc_core.traces.xmr import XMRTraces
 from spc_core.traces.xr import XRTraces
 from spc_core.traces.xs import XSTraces
 
@@ -46,8 +47,18 @@ RULE_STYLES = {
 }
 
 
-def _event_points(trace: SPCTrace, rule_number: int) -> Optional[pd.Series]:
-    '''All points participating in any event of a WECO rule, aligned to the trace's index (NaN elsewhere).'''
+@dataclass(frozen=True)
+class _Drawable:
+    '''What the drawing code needs, from either a chart Panel or a legacy SPCTrace.'''
+    values: pd.Series
+    center_line: float
+    ucl: Union[float, pd.Series]
+    lcl: Union[float, pd.Series]
+    is_proportion: bool
+    pattern_points: Callable[[int], Optional[pd.Series]]  # rule -> values of points in its patterns (NaN elsewhere)
+
+
+def _legacy_pattern_points(trace: SPCTrace, rule_number: int) -> Optional[pd.Series]:
     event_slices = list(trace.get_weco_event_slices(rule_number))
     if not event_slices:
         return None
@@ -57,19 +68,36 @@ def _event_points(trace: SPCTrace, rule_number: int) -> Optional[pd.Series]:
     return points.reindex_like(trace.data)
 
 
-def _draw_rule_highlights(fig: go.Figure, trace: SPCTrace, show_weco_rules: List[int], cell: dict) -> pd.Series:
-    '''Highlight requested WECO rule events; returns rule 1 event points (NaN where none) for marker coloring.'''
+def _panel_pattern_points(panel: Panel, rule_number: int) -> Optional[pd.Series]:
+    if f'rule_{rule_number}' not in panel.signals.columns or not (spans := panel.events(rule_number)):
+        return None
+    in_pattern = np.zeros(len(panel.values), dtype=bool)
+    for start, end in spans:
+        in_pattern[start:end + 1] = True
+    return panel.values.where(in_pattern)
+
+
+def _drawable(item: Union[Panel, SPCTrace]) -> _Drawable:
+    if isinstance(item, Panel):
+        return _Drawable(item.values, item.center_line, item.ucl, item.lcl, is_proportion=False,
+                         pattern_points=partial(_panel_pattern_points, item))
+    return _Drawable(item.data, item.centerline, item.centerline + 3 * item.sigma, item.centerline - 3 * item.sigma,
+                     is_proportion=item.is_proportion, pattern_points=partial(_legacy_pattern_points, item))
+
+
+def _draw_rule_highlights(fig: go.Figure, item: _Drawable, show_weco_rules: List[int], cell: dict) -> pd.Series:
+    '''Highlight requested WECO rule patterns; returns rule 1 points (NaN where none) for marker coloring.'''
     for rule_number in (2, 3, 4):
-        if rule_number in show_weco_rules and (points := _event_points(trace, rule_number)) is not None:
+        if rule_number in show_weco_rules and (points := item.pattern_points(rule_number)) is not None:
             fig.add_trace(
                 go.Scatter(x=points.index, y=points, connectgaps=False, showlegend=False, mode='lines',
                            line=RULE_STYLES[rule_number], hoverinfo='none'),
                 **cell)
 
     # We always show a subtle version of Rule 1 (see data marker colors), but make it more obvious if user asked to plot Rule 1
-    rule1_points = _event_points(trace, 1)
+    rule1_points = item.pattern_points(1)
     if rule1_points is None:
-        return pd.Series([np.nan]).reindex_like(trace.data)
+        return pd.Series(np.nan, index=item.values.index)
     if 1 in show_weco_rules:
         fig.add_trace(
             go.Scatter(x=rule1_points.index, y=rule1_points, showlegend=False, mode='markers',
@@ -78,19 +106,10 @@ def _draw_rule_highlights(fig: go.Figure, trace: SPCTrace, show_weco_rules: List
     return rule1_points
 
 
-def _control_limits(trace: SPCTrace, clamp_control_limits: Optional[Tuple[float, float]]):
-    '''(UCL, LCL) at ±3σ, optionally clamped; scalars, or Series when subgroup size varies.'''
-    ucl = trace.centerline + 3 * trace.sigma
-    lcl = trace.centerline - 3 * trace.sigma
-    if clamp_control_limits:
-        return clamp(ucl, *clamp_control_limits), clamp(lcl, *clamp_control_limits)
-    return ucl, lcl
-
-
-def _draw_hlines(fig: go.Figure, trace: SPCTrace, control_limits: tuple, spec_limits: tuple, cell: dict) -> None:
+def _draw_hlines(fig: go.Figure, item: _Drawable, control_limits: tuple, spec_limits: tuple, cell: dict) -> None:
     '''Centerline, scalar control limits and finite spec limits as labelled horizontal lines.'''
     (ucl, lcl), (lsl, usl) = control_limits, spec_limits
-    hlines = [(trace.centerline, {'width': 3, 'dash': 'solid', 'color': 'grey'}, 'Average')]
+    hlines = [(item.center_line, {'width': 3, 'dash': 'solid', 'color': 'grey'}, 'Average')]
     if not isinstance(ucl, pd.Series):
         hlines.append((ucl, {'width': 2, 'dash': 'dash', 'color': 'grey'}, 'UCL'))
     if not isinstance(lcl, pd.Series):
@@ -100,34 +119,37 @@ def _draw_hlines(fig: go.Figure, trace: SPCTrace, control_limits: tuple, spec_li
     if not (usl is None or np.isposinf(usl or np.nan)):
         hlines.append((usl, {'width': 2, 'dash': 'dot', 'color': 'grey'}, 'USL'))
     for value, line_dict, label in hlines:
-        as_percent = trace.is_proportion and label == 'Average'
+        as_percent = item.is_proportion and label == 'Average'
         fig.add_hline(y=value, line=line_dict,
                       annotation_text=f"{label}: {value:.01%}" if as_percent else f"{label}: {value:.04g}", **cell)
 
 
-def draw_spc_plotly(fig: go.Figure, trace: SPCTrace, *, show_weco_rules: Optional[List[int]] = None,
+def draw_spc_plotly(fig: go.Figure, trace: Union[Panel, SPCTrace], *, show_weco_rules: Optional[List[int]] = None,
                     row_number: int = 1, column_number: int = 1,
                     clamp_control_limits: Optional[Tuple[float, float]] = None,
                     lsl: Optional[float] = None, usl: Optional[float] = None, **kwargs):
     '''
-    Draw one SPC trace into a (sub)plot of `fig`: data, WECO rule highlights, centerline, control limits and spec limits.
-    Extra keyword arguments are passed to the data trace's `go.Scatter`.
+    Draw one chart panel (or legacy SPC trace) into a (sub)plot of `fig`: data, WECO rule highlights, centerline,
+    control limits and spec limits. Extra keyword arguments are passed to the data trace's `go.Scatter`.
     '''
+    item = _drawable(trace)
     cell = {'row': row_number, 'col': column_number}
-    rule1_points = _draw_rule_highlights(fig, trace, show_weco_rules or [], cell)
+    rule1_points = _draw_rule_highlights(fig, item, show_weco_rules or [], cell)
 
     # actual data trace here
     # appending <extra></extra> to hovertemplate prevents plotly from displaying the trace index in the hoverlabel when hovermode='x unified'
     hovertemplate = (kwargs.pop('hovertemplate', None) or '') + '<extra></extra>'
     fig.add_trace(go.Scatter(
-        x=trace.data.index, y=trace.data,
+        x=item.values.index, y=item.values,
         showlegend=False, marker_line_color=rule1_points.notna().replace({True: 'red', False: 'green'}),
         marker_line_width=2, connectgaps=True, hovertemplate=hovertemplate,
         **kwargs
     ), **cell)
 
     # If control limits have been defined for variable subgroup size, draw them as "staircase" lines
-    control_limits = _control_limits(trace, clamp_control_limits)
+    control_limits = (item.ucl, item.lcl)
+    if clamp_control_limits:
+        control_limits = tuple(clamp(limit, *clamp_control_limits) for limit in control_limits)
     for limit in control_limits:
         if isinstance(limit, pd.Series):
             fig.add_trace(
@@ -135,7 +157,7 @@ def draw_spc_plotly(fig: go.Figure, trace: SPCTrace, *, show_weco_rules: Optiona
                            showlegend=False, line_shape='hvh', hoverinfo='none', connectgaps=True),
                 **cell)
 
-    _draw_hlines(fig, trace, control_limits, (lsl, usl), cell)
+    _draw_hlines(fig, item, control_limits, (lsl, usl), cell)
     fig.update_layout(
         hovermode='x unified',
         xaxis_hoverformat=None,
@@ -171,12 +193,12 @@ _XR_LAYOUT = _TwoPanelLayout(_XBAR, 'R', (0, float('Infinity')), top_secondary_y
 _XS_LAYOUT = _TwoPanelLayout(_XBAR, 'S', None, top_secondary_y=True, proxy_on_bottom_only=False)
 
 
-def _two_panel_figure(chart: Union[XMRTraces, XRTraces, XSTraces], layout: _TwoPanelLayout, options: dict) -> go.Figure:
+def _two_panel_figure(panels: tuple, xaxis_proxy: Optional[pd.Series], layout: _TwoPanelLayout,
+                      options: dict) -> go.Figure:
     '''Shared body of plot_xmr / plot_xr / plot_xs; `options` holds the public functions' keyword arguments.'''
-    top, bottom = chart.traces
+    top, bottom = panels
     yaxis_titles = options['yaxis_titles'] or [None, None]
-    hover_customdata = options['hover_customdata'] or [None, None]
-    hover_template = options['hover_template'] or [None, None]
+    hover = list(zip(options['hover_customdata'] or [None, None], options['hover_template'] or [None, None]))
     bottom_axis = 'yaxis3' if layout.top_secondary_y else 'yaxis2'
 
     fig = make_subplots(
@@ -189,7 +211,7 @@ def _two_panel_figure(chart: Union[XMRTraces, XRTraces, XSTraces], layout: _TwoP
         'yaxis_title': _axis_title(yaxis_titles[0], layout.top_symbol),
         f'{bottom_axis}_title': _axis_title(yaxis_titles[1], layout.bottom_symbol),
     })
-    _apply_xaxis_proxy(fig, chart.xaxis_proxy, len(top.data),
+    _apply_xaxis_proxy(fig, xaxis_proxy, len(_drawable(top).values),
                        **({'row': 2, 'col': 1} if layout.proxy_on_bottom_only else {}))
     if options.get('force_categorical'):
         fig.update_xaxes(type='category', categoryorder='category ascending')
@@ -200,12 +222,12 @@ def _two_panel_figure(chart: Union[XMRTraces, XRTraces, XSTraces], layout: _TwoP
                                                       (bottom, 2, layout.bottom_clamp, None, None)]:
         draw_spc_plotly(fig, trace, show_weco_rules=options['show_weco_rules'], row_number=row_number,
                         clamp_control_limits=clamp_limits, lsl=lsl, usl=usl,
-                        customdata=hover_customdata[row_number - 1], hovertemplate=hover_template[row_number - 1],
+                        customdata=hover[row_number - 1][0], hovertemplate=hover[row_number - 1][1],
                         **options['scatter_kwargs'])
     return fig
 
 
-def plot_xmr(xmr: XMRTraces, *, xaxis_title: Optional[str] = None, yaxis_titles: Optional[Sequence[str]] = None,
+def plot_xmr(xmr: XmRResult, *, xaxis_title: Optional[str] = None, yaxis_titles: Optional[Sequence[str]] = None,
              plotly_theme: Optional[str] = 'seaborn', show_weco_rules: Optional[List[int]] = None,
              force_categorical: bool = False, lsl: Optional[float] = None, usl: Optional[float] = None,
              hover_customdata: Optional[List[Any]] = None, hover_template: Optional[List[str]] = None,
@@ -214,7 +236,7 @@ def plot_xmr(xmr: XMRTraces, *, xaxis_title: Optional[str] = None, yaxis_titles:
     Individuals (X) and moving range (mR) chart as a two-row figure.
     Extra keyword arguments are passed to each data trace's `go.Scatter` (e.g. line_color, mode).
     '''
-    return _two_panel_figure(xmr, _XMR_LAYOUT, {
+    return _two_panel_figure((xmr.x, xmr.mr), None, _XMR_LAYOUT, {
         'xaxis_title': xaxis_title, 'yaxis_titles': yaxis_titles, 'plotly_theme': plotly_theme,
         'show_weco_rules': show_weco_rules, 'force_categorical': force_categorical, 'lsl': lsl, 'usl': usl,
         'hover_customdata': hover_customdata, 'hover_template': hover_template, 'scatter_kwargs': scatter_kwargs,
@@ -230,7 +252,7 @@ def plot_xr(xr: XRTraces, *, xaxis_title: Optional[str] = None, yaxis_titles: Op
     Subgroup averages (X-bar) and ranges (R) chart as a two-row figure.
     Extra keyword arguments are passed to each data trace's `go.Scatter` (e.g. line_color, mode).
     '''
-    return _two_panel_figure(xr, _XR_LAYOUT, {
+    return _two_panel_figure(xr.traces, xr.xaxis_proxy, _XR_LAYOUT, {
         'xaxis_title': xaxis_title, 'yaxis_titles': yaxis_titles, 'plotly_theme': plotly_theme,
         'show_weco_rules': show_weco_rules, 'lsl': lsl, 'usl': usl,
         'hover_customdata': hover_customdata, 'hover_template': hover_template, 'scatter_kwargs': scatter_kwargs,
@@ -246,7 +268,7 @@ def plot_xs(xs: XSTraces, *, xaxis_title: Optional[str] = None, yaxis_titles: Op
     Subgroup averages (X-bar) and standard deviations (S) chart as a two-row figure.
     Extra keyword arguments are passed to each data trace's `go.Scatter` (e.g. line_color, mode).
     '''
-    return _two_panel_figure(xs, _XS_LAYOUT, {
+    return _two_panel_figure(xs.traces, xs.xaxis_proxy, _XS_LAYOUT, {
         'xaxis_title': xaxis_title, 'yaxis_titles': yaxis_titles, 'plotly_theme': plotly_theme,
         'show_weco_rules': show_weco_rules, 'lsl': lsl, 'usl': usl,
         'hover_customdata': hover_customdata, 'hover_template': hover_template, 'scatter_kwargs': scatter_kwargs,
