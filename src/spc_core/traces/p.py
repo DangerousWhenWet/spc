@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from . import SPCTrace, draw_spc_matplotlib, draw_spc_plotly
-import spc.factors as factors
+import spc_core.factors as factors
 
 
 class PTrace(SPCTrace):
