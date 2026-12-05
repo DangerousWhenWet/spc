@@ -18,11 +18,20 @@ import warnings
 
 import pandas as pd
 import numpy as np
-import scipy
 
 
 class ComputationWarning(Warning):
     '''A factor had to be computed on the fly (slow) because it is missing from the lookup table.'''
+
+
+def _import_scipy():
+    '''(scipy.stats, scipy.integrate), imported on demand: only needed to compute d2/d3 beyond the shipped lookup table.'''
+    try:
+        from scipy import integrate, stats  # pylint: disable=import-outside-toplevel  # optional dependency
+    except ImportError as exc:
+        raise ImportError("Computing d2/d3-based factors beyond the shipped lookup table requires scipy; "
+                          "install it with: pip install 'spc-core[scipy]'") from exc
+    return stats, integrate
 
 
 LOOKUP_TABLE_PATH = pl.Path(__file__).parent / 'spc_factors_lookup_table.csv'
@@ -40,13 +49,15 @@ def get_d2(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    def func(x):
-        ncdf = scipy.stats.norm.cdf(x)
-        return 1 - (1 - ncdf)**n - (ncdf)**n
-    
-    if cached_value := fetch_from_lookup_table('d2', n):
+    if (cached_value := fetch_from_lookup_table('d2', n)) is not None:
         return cached_value
-    return scipy.integrate.quad(func, -np.inf, np.inf)[0]
+    stats, integrate = _import_scipy()
+
+    def func(x):
+        ncdf = stats.norm.cdf(x)
+        return 1 - (1 - ncdf)**n - (ncdf)**n
+
+    return integrate.quad(func, -np.inf, np.inf)[0]
 
 
 def get_d3(n:int) -> float:
@@ -61,13 +72,15 @@ def get_d3(n:int) -> float:
         return float('nan')
     d2 = get_d2(n)
 
+    if (cached_value := fetch_from_lookup_table('d3', n)) is not None:
+        return cached_value
+    stats, integrate = _import_scipy()
+
     def func(x, y):
-        ncdf_x = scipy.stats.norm.cdf(x)
-        ncdf_y = scipy.stats.norm.cdf(y)
+        ncdf_x = stats.norm.cdf(x)
+        ncdf_y = stats.norm.cdf(y)
         return 1 - ncdf_y**n - (1-ncdf_x)**n + (ncdf_y - ncdf_x)**n
 
-    if cached_value := fetch_from_lookup_table('d3', n):
-        return cached_value
     y_lower, y_upper = -np.inf, np.inf
 
     def x_lower(_y):
@@ -76,7 +89,7 @@ def get_d3(n:int) -> float:
     def x_upper(y):
         return y
 
-    integral = scipy.integrate.dblquad(func, y_lower, y_upper, x_lower, x_upper)[0]
+    integral = integrate.dblquad(func, y_lower, y_upper, x_lower, x_upper)[0]
     return math.sqrt(2*integral - d2**2)
 
 
@@ -95,7 +108,7 @@ def get_c4(n:int) -> float:
         factors = [Decimal(x - i) for i in range(math.floor(x) + 1) if (x - i) > 0] + [Decimal(math.sqrt(math.pi))]
         return functools.reduce(lambda l, r: l * r, factors, Decimal(1))
 
-    if cached_value := fetch_from_lookup_table('c4', n):
+    if (cached_value := fetch_from_lookup_table('c4', n)) is not None:
         return cached_value
     a = math.sqrt(2/(n-1))
     b = math.factorial(int(n/2-1)) if not n%2 else fractional_factorial(n/2-1)
@@ -114,7 +127,7 @@ def get_A(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('A', n):
+    if (cached_value := fetch_from_lookup_table('A', n)) is not None:
         return cached_value
     return 3 / math.sqrt(n)
 
@@ -130,7 +143,7 @@ def get_A2(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('A2', n):
+    if (cached_value := fetch_from_lookup_table('A2', n)) is not None:
         return cached_value
     return 3 / (get_d2(n) * math.sqrt(n))
 
@@ -146,7 +159,7 @@ def get_A3(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('A3', n):
+    if (cached_value := fetch_from_lookup_table('A3', n)) is not None:
         return cached_value
     return 3 / (get_c4(n) * math.sqrt(n))
 
@@ -162,7 +175,7 @@ def get_B3(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('B3', n):
+    if (cached_value := fetch_from_lookup_table('B3', n)) is not None:
         return cached_value
     c4 = get_c4(n)
     return max(0.0, 1 - (3/c4) * math.sqrt(1 - c4**2))
@@ -179,7 +192,7 @@ def get_B4(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('B4', n):
+    if (cached_value := fetch_from_lookup_table('B4', n)) is not None:
         return cached_value
     c4 = get_c4(n)
     return 1 + (3/c4) * math.sqrt(1 - c4**2)
@@ -196,7 +209,7 @@ def get_B5(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('B5', n):
+    if (cached_value := fetch_from_lookup_table('B5', n)) is not None:
         return cached_value
     c4 = get_c4(n)
     return max(0.0, c4 - 3 * math.sqrt(1 - c4**2))
@@ -213,7 +226,7 @@ def get_B6(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('B6', n):
+    if (cached_value := fetch_from_lookup_table('B6', n)) is not None:
         return cached_value
     c4 = get_c4(n)
     return c4 + 3 * math.sqrt(1 - c4**2)
@@ -230,7 +243,7 @@ def get_D1(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('D1', n):
+    if (cached_value := fetch_from_lookup_table('D1', n)) is not None:
         return cached_value
     if n <= 6:
         return 0  # silly heuristic save lot of computation; at/below 6 this evaluates to a negative number which is irrelevant
@@ -250,7 +263,7 @@ def get_D2(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('D2', n):
+    if (cached_value := fetch_from_lookup_table('D2', n)) is not None:
         return cached_value
     d2 = get_d2(n)
     d3 = get_d3(n)
@@ -268,7 +281,7 @@ def get_D3(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('D3', n):
+    if (cached_value := fetch_from_lookup_table('D3', n)) is not None:
         return cached_value
     if n <= 6:
         return 0  # silly heuristic save lot of computation; at/below 6 this evaluates to a negative number which is irrelevant
@@ -288,7 +301,7 @@ def get_D4(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('D4', n):
+    if (cached_value := fetch_from_lookup_table('D4', n)) is not None:
         return cached_value
     d2 = get_d2(n)
     d3 = get_d3(n)
@@ -296,7 +309,7 @@ def get_D4(n:int) -> float:
 
 
 def get_E2(n:int) -> float:
-    ''' Return E2 control chart factor for individuals.
+    ''' Return E2 control chart factor for individuals: 3/d2, for limits from the average moving range (2.660 at n=2).
         Required:
             n: number of observations per sample
         source: "Mathematical Relations and Tables of Factors of Computing Control Chart Lines."
@@ -306,13 +319,13 @@ def get_E2(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    if cached_value := fetch_from_lookup_table('E2', n):
+    if (cached_value := fetch_from_lookup_table('E2', n)) is not None:
         return cached_value
-    return 3 / get_c4(n)
+    return 3 / get_d2(n)
 
 
 def get_E3(n:int) -> float:
-    ''' Return E3 control chart factor for individuals.
+    ''' Return E3 control chart factor for individuals: 3/c4, for limits from the average standard deviation.
         Required:
             n: number of observations per sample
         source: "Mathematical Relations and Tables of Factors of Computing Control Chart Lines."
@@ -322,9 +335,9 @@ def get_E3(n:int) -> float:
     if n < 2:
         return float('nan')
     
-    if cached_value := fetch_from_lookup_table('E3', n):
+    if (cached_value := fetch_from_lookup_table('E3', n)) is not None:
         return cached_value
-    return 3 / get_d2(n)
+    return 3 / get_c4(n)
 
 
 
@@ -338,10 +351,18 @@ class Task:
     result: Optional[float] = None
 
 
-def generate_lookup_table(n_lower:int=2, n_upper:int=200) -> None:
+def _compute_without_lookup_table() -> None:
+    '''ProcessPoolExecutor initializer: make workers compute every factor from scratch instead of reading the existing table.'''
+    global LOOKUP_TABLE  # pylint: disable=global-statement  # deliberately disabled for this worker process only
+    LOOKUP_TABLE = None
+    warnings.simplefilter('ignore', ComputationWarning)  # computing on the fly is the whole point here
+
+
+def generate_lookup_table(n_lower:int=2, n_upper:int=200, path:pl.Path=LOOKUP_TABLE_PATH) -> None:
     '''
     Use ProcessPoolExecutor to quickly calculate bulk SPC antibias factors (which are computationally expensive).
-    Cache results as a CSV flatfile that the factor getter functions can consult to avoid calculating again.
+    Cache results as a CSV flatfile (by default the one shipped with the package) that the factor getter functions can
+    consult to avoid calculating again. Every value is recomputed; the existing table is never consulted.
     '''
 
     map_symbol_to_getter = {
@@ -365,7 +386,7 @@ def generate_lookup_table(n_lower:int=2, n_upper:int=200) -> None:
     
     # Start by enqueuing the pool of commands to process, remembering which combination of inputs ("Task") generated each result ("future")
     map_future_to_task: Dict[Task, cf.Future] = {}
-    with cf.ProcessPoolExecutor() as executor:
+    with cf.ProcessPoolExecutor(initializer=_compute_without_lookup_table) as executor:
         for n in range(n_lower, n_upper+1):
             for symbol, function in map_symbol_to_getter.items():
                 task = Task(symbol=symbol, n=n, function=function)
@@ -383,12 +404,11 @@ def generate_lookup_table(n_lower:int=2, n_upper:int=200) -> None:
     # Cleanup and save
     df['n'] = df['n'].astype(int)
     df = df.set_index(['symbol', 'n']).sort_index()
-    df.to_csv(LOOKUP_TABLE_PATH)
+    df.to_csv(path)
 
 
 def fetch_from_lookup_table(symbol:str, n:int) -> Optional[float]:
     '''Precomputed value of factor `symbol` at subgroup size `n`, or None (with a ComputationWarning) if unavailable.'''
-    warnings.simplefilter('ignore')
     if LOOKUP_TABLE is not None:
         try:
             return LOOKUP_TABLE.loc[(symbol, n), 'value']
@@ -399,4 +419,4 @@ def fetch_from_lookup_table(symbol:str, n:int) -> Optional[float]:
     return None
 
 if __name__ == "__main__":
-    generate_lookup_table(n_lower=2, n_upper=400)
+    generate_lookup_table(n_lower=2, n_upper=200)
