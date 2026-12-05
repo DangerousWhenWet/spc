@@ -18,11 +18,20 @@ import warnings
 
 import pandas as pd
 import numpy as np
-import scipy
 
 
 class ComputationWarning(Warning):
     '''A factor had to be computed on the fly (slow) because it is missing from the lookup table.'''
+
+
+def _import_scipy():
+    '''(scipy.stats, scipy.integrate), imported on demand: only needed to compute d2/d3 beyond the shipped lookup table.'''
+    try:
+        from scipy import integrate, stats  # pylint: disable=import-outside-toplevel  # optional dependency
+    except ImportError as exc:
+        raise ImportError("Computing d2/d3-based factors beyond the shipped lookup table requires scipy; "
+                          "install it with: pip install 'spc-core[scipy]'") from exc
+    return stats, integrate
 
 
 LOOKUP_TABLE_PATH = pl.Path(__file__).parent / 'spc_factors_lookup_table.csv'
@@ -40,13 +49,15 @@ def get_d2(n:int) -> float:
     if n < 2:
         return float('nan')
 
-    def func(x):
-        ncdf = scipy.stats.norm.cdf(x)
-        return 1 - (1 - ncdf)**n - (ncdf)**n
-    
     if (cached_value := fetch_from_lookup_table('d2', n)) is not None:
         return cached_value
-    return scipy.integrate.quad(func, -np.inf, np.inf)[0]
+    stats, integrate = _import_scipy()
+
+    def func(x):
+        ncdf = stats.norm.cdf(x)
+        return 1 - (1 - ncdf)**n - (ncdf)**n
+
+    return integrate.quad(func, -np.inf, np.inf)[0]
 
 
 def get_d3(n:int) -> float:
@@ -61,13 +72,15 @@ def get_d3(n:int) -> float:
         return float('nan')
     d2 = get_d2(n)
 
-    def func(x, y):
-        ncdf_x = scipy.stats.norm.cdf(x)
-        ncdf_y = scipy.stats.norm.cdf(y)
-        return 1 - ncdf_y**n - (1-ncdf_x)**n + (ncdf_y - ncdf_x)**n
-
     if (cached_value := fetch_from_lookup_table('d3', n)) is not None:
         return cached_value
+    stats, integrate = _import_scipy()
+
+    def func(x, y):
+        ncdf_x = stats.norm.cdf(x)
+        ncdf_y = stats.norm.cdf(y)
+        return 1 - ncdf_y**n - (1-ncdf_x)**n + (ncdf_y - ncdf_x)**n
+
     y_lower, y_upper = -np.inf, np.inf
 
     def x_lower(_y):
@@ -76,7 +89,7 @@ def get_d3(n:int) -> float:
     def x_upper(y):
         return y
 
-    integral = scipy.integrate.dblquad(func, y_lower, y_upper, x_lower, x_upper)[0]
+    integral = integrate.dblquad(func, y_lower, y_upper, x_lower, x_upper)[0]
     return math.sqrt(2*integral - d2**2)
 
 

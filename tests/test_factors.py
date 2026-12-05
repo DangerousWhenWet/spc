@@ -1,6 +1,7 @@
 '''Factor getters serve the packaged lookup table, and on-the-fly computation agrees with it.'''
 # pylint: disable=missing-function-docstring  # test names are the documentation
 import math
+import sys
 import warnings
 
 import pandas as pd
@@ -35,6 +36,7 @@ def test_getters_return_table_values():
 @pytest.mark.parametrize('n', [2, 5, 10, 25])
 @pytest.mark.parametrize('symbol', ['d2', 'd3', 'c4', 'A2', 'D4', 'E2'])
 def test_on_the_fly_computation_matches_table(monkeypatch, symbol, n):
+    pytest.importorskip('scipy')
     expected = factors.LOOKUP_TABLE.loc[(symbol, n), 'value']
     monkeypatch.setattr(factors, 'LOOKUP_TABLE', None)
     assert math.isclose(GETTERS[symbol](n), expected, rel_tol=1e-9)
@@ -77,3 +79,13 @@ def test_generate_lookup_table_recomputes_instead_of_copying(monkeypatch, tmp_pa
     assert len(generated) == 2 * len(GETTERS)
     for (symbol, n), value in generated.items():
         assert value == pytest.approx(reference.loc[(symbol, n), 'value'], rel=1e-9, abs=1e-12), f'{symbol}(n={n})'
+
+
+def test_without_scipy_table_values_work_and_beyond_table_fails_helpfully(monkeypatch):
+    for name in ['scipy'] + [name for name in sys.modules if name.startswith('scipy.')]:
+        monkeypatch.setitem(sys.modules, name, None)  # a None entry makes `import <name>` raise ImportError
+    assert factors.get_d3(200) == factors.LOOKUP_TABLE.loc[('d3', 200), 'value']
+    with pytest.warns(factors.ComputationWarning):
+        assert factors.get_c4(1000) == pytest.approx(0.99975, abs=1e-5)  # closed form, no scipy needed
+    with pytest.raises(ImportError, match=r"spc-core\[scipy\]"), pytest.warns(factors.ComputationWarning):
+        factors.get_D4(201)

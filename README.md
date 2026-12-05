@@ -8,10 +8,11 @@ numerical integration rather than copied from printed tables.
 
 ## Install
 
-The core (computation only) depends on numpy, pandas and scipy. Plotting backends are optional extras:
+The core depends only on numpy and pandas. Everything else is an optional extra:
 
 ```bash
 pip install spc-core                # computation only
+pip install 'spc-core[scipy]'       # + computing d2/d3-based factors for subgroup sizes beyond the shipped table (n > 200)
 pip install 'spc-core[plotly]'      # + spc_core.plotting.plotly
 pip install 'spc-core[matplotlib]'  # + spc_core.plotting.matplotlib
 ```
