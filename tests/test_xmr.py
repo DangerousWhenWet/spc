@@ -136,3 +136,32 @@ def test_result_is_immutable():
     result = xmr(WHEELER_DEMO)
     with pytest.raises(AttributeError):
         result.x.ucl = 0.0  # type: ignore[misc]
+
+
+# Montgomery (2005), Introduction to Statistical Quality Control, 5th ed., pp. 232-235: aircraft primer paint viscosity,
+# as the `viscosity` dataset of the R package qcc. Batches 1-20 are the preliminary (trial) sample.
+VISCOSITY = [34.05, 34.40, 33.59, 35.96, 34.70, 33.51, 33.79, 34.04, 34.52, 33.75, 33.27, 33.71, 34.03, 34.58, 34.02,
+             33.97, 34.05, 34.04, 33.73, 34.05, 34.39, 33.75, 33.40, 33.27, 34.65, 34.80, 34.55, 35.40, 34.75, 34.50,
+             34.70, 34.29, 34.61, 34.49, 35.03]
+
+
+@pytest.mark.parametrize('example, drop_batch_4, qcc_printed', [
+    # qcc vignette "A quick tour of qcc", continuous one-at-time data: (center, std. dev., LCL, UCL) as printed
+    ('all 20 trial batches', False, (34.088, 0.5076521, 32.56504, 35.61096)),
+    ('batch 4 removed, phase II applied', True, (33.98947, 0.4117415, 32.75425, 35.2247)),
+])
+def test_qcc_viscosity_examples(example, drop_batch_4, qcc_printed):
+    batches = [b for b in range(1, 36) if not (drop_batch_4 and b == 4)]
+    values = [VISCOSITY[b - 1] for b in batches]
+    trial = [b <= 20 for b in batches]
+    result = xmr(values, baseline=trial) if drop_batch_4 else xmr(values[:20])
+    # qcc divides by the tabled d2 = 1.128; with that constant every printed digit matches
+    sigma = result.mr.center_line / 1.128
+    ours = (result.x.center_line, sigma, result.x.center_line - 3 * sigma, result.x.center_line + 3 * sigma)
+    for value, printed in zip(ours, qcc_printed):
+        assert round(value, len(str(printed).split('.')[1])) == printed, example
+    assert result.x.sigma == pytest.approx(sigma * 1.128 / (2 / math.sqrt(math.pi)), rel=1e-12)  # ours: exact d2
+    if drop_batch_4:
+        # qcc's published chart flags groups 27-34 (beyond limits at 27, run rules after); groups are 1-based positions
+        assert [i + 1 for i in np.flatnonzero(result.to_frame()['any_signal'])] == list(range(27, 35))
+        assert [i + 1 for i in np.flatnonzero(result.x.signals['rule_1'])] == [27]
