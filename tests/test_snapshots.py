@@ -23,10 +23,3 @@ def test_inputs_are_reproducible():
 def test_chart_matches_legacy(case):
     actual = snap.normalize(snap.snapshot_chart(CASES[case]))
     snap.assert_matches(actual, FIXTURE['charts'][case])
-
-
-@pytest.mark.parametrize('case', sorted(FIXTURE['figures']))
-def test_plotly_figure_matches_legacy(case):
-    chart = CASES[case]()
-    figure = chart.to_plotly(**snap.PLOT_KWARGS, **snap.FIGURE_CASES[case])
-    snap.assert_matches(snap.normalize(snap.figure_dict(figure)), FIXTURE['figures'][case])

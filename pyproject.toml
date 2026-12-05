@@ -14,8 +14,6 @@ dependencies = [
     "numpy>=1.23.5",
     "pandas>=2.0",
     "scipy>=1.10",
-    "plotly>=5.0",
-    "matplotlib>=3.5",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -28,7 +26,9 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pylint>=3.3"]
+plotly = ["plotly>=5.0"]
+matplotlib = ["matplotlib>=3.5"]
+dev = ["pytest>=8", "pylint>=3.3", "spc-core[plotly,matplotlib]"]
 
 [tool.setuptools.dynamic]
 version = { attr = "spc_core.__version__" }
@@ -41,7 +41,10 @@ testpaths = ["tests"]
 
 [tool.pylint.main]
 py-version = "3.11"
-source-roots = ["src", "tests"]
+source-roots = ["src", "tests", "examples"]
 
 [tool.pylint."messages control"]
 disable = ["line-too-long", "trailing-whitespace"]
+
+[tool.pylint.design]
+max-args = 10  # plotting functions legitimately take many keyword-only styling options
