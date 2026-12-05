@@ -296,7 +296,7 @@ def get_D4(n:int) -> float:
 
 
 def get_E2(n:int) -> float:
-    ''' Return E2 control chart factor for individuals.
+    ''' Return E2 control chart factor for individuals: 3/d2, for limits from the average moving range (2.660 at n=2).
         Required:
             n: number of observations per sample
         source: "Mathematical Relations and Tables of Factors of Computing Control Chart Lines."
@@ -308,11 +308,11 @@ def get_E2(n:int) -> float:
 
     if cached_value := fetch_from_lookup_table('E2', n):
         return cached_value
-    return 3 / get_c4(n)
+    return 3 / get_d2(n)
 
 
 def get_E3(n:int) -> float:
-    ''' Return E3 control chart factor for individuals.
+    ''' Return E3 control chart factor for individuals: 3/c4, for limits from the average standard deviation.
         Required:
             n: number of observations per sample
         source: "Mathematical Relations and Tables of Factors of Computing Control Chart Lines."
@@ -324,7 +324,7 @@ def get_E3(n:int) -> float:
     
     if cached_value := fetch_from_lookup_table('E3', n):
         return cached_value
-    return 3 / get_d2(n)
+    return 3 / get_c4(n)
 
 
 

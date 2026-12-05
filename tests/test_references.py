@@ -147,17 +147,9 @@ DEFINITIONS = {
     'E2': lambda n: 3 / factors.get_d2(n),  # individuals limits from moving ranges: 2.660 at n=2
     'E3': lambda n: 3 / factors.get_c4(n),
 }
-KNOWN_BUGS = {
-    'E2': 'E2 and E3 formulas are swapped (E2 computed as 3/c4)',
-    'E3': 'E2 and E3 formulas are swapped (E3 computed as 3/d2)',
-}
 
 
-@pytest.mark.parametrize('symbol', [
-    pytest.param(symbol, marks=pytest.mark.xfail(reason=KNOWN_BUGS[symbol], strict=True)) if symbol in KNOWN_BUGS
-    else symbol
-    for symbol in DEFINITIONS
-])
+@pytest.mark.parametrize('symbol', sorted(DEFINITIONS))
 def test_derived_factor_matches_definition_for_every_tabulated_n(symbol):
     getter = getattr(factors, f'get_{symbol}')
     mismatches = {n: (getter(n), DEFINITIONS[symbol](n)) for n in N_TABLE
