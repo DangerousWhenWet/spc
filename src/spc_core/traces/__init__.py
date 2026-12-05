@@ -1,9 +1,14 @@
+'''Chart-independent SPC trace: data, centerline, sigma, zones and Western Electric (WECO) rule detection.'''
 from typing import Literal, Optional, Tuple, Union
 
 import pandas as pd
 
 
 class SPCTrace:
+    '''
+    One plotted statistic of a control chart (e.g. X, mR, R), with its centerline and sigma.
+    `sigma` (and `n`) are Series aligned to `data` when subgroup size varies, otherwise scalars.
+    '''
     is_proportion = False
 
     def __init__(self, data:pd.Series, centerline:float, sigma:Union[float, pd.Series], name:Optional[str]=None, n:Optional[Union[int, 'pd.Series']]=None):
@@ -15,6 +20,7 @@ class SPCTrace:
 
 
     def get_zone(self, zone:Literal['a', 'b', 'c', 'center']) -> Tuple[Union[pd.Series, float], Union[pd.Series, float]]:
+        '''(low, high) boundaries of zone A (±3σ), B (±2σ), C (±1σ), or the centerline.'''
         multiple = {'a':3, 'b':2, 'c':1, 'center': 0}[zone]
         return (
             self.centerline - multiple * self.sigma,
@@ -22,7 +28,8 @@ class SPCTrace:
         )
 
 
-    def get_weco_rule1_events(self, condense_recurring_events=False, as_reset_index=False):
+    # condense_recurring_events is unused (rule 1 events are single points) but kept for a uniform rule-finder signature
+    def get_weco_rule1_events(self, condense_recurring_events=False, as_reset_index=False):  # pylint: disable=unused-argument
         '''any single point beyond beyond ± 3σ'''
         zone_low, zone_high = self.get_zone('a')
 

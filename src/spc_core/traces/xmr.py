@@ -1,33 +1,38 @@
-from typing import Optional, List, Dict, Union
+'''Individuals and moving range (XmR, a.k.a. I-MR) chart.'''
+from typing import Optional
 
-import numpy as np
 import pandas as pd
 
+from spc_core import factors
 from . import SPCTrace
-import spc_core.factors as factors
 
 
 class XMRTraces:
+    '''
+    X and mR traces for a series of individual observations, with limits from the average moving range
+    (moving ranges of span 2, hence the n=2 factors).
+    '''
     def __init__(self, data:pd.Series, xaxis_proxy:Optional[pd.Series]=None):
-        ANTIBIAS_D4 = factors.get_D4(n=2)
-        ANTIBIAS_d2 = factors.get_d2(n=2)
+        antibias_D4 = factors.get_D4(n=2)
+        antibias_d2 = factors.get_d2(n=2)
 
         mr = data.diff().abs()
         mr_bar = mr.dropna().mean()
         self.mr = SPCTrace(
             data = mr,
             centerline = mr_bar,
-            sigma = (ANTIBIAS_D4 * mr_bar - mr_bar)/3,
+            sigma = (antibias_D4 * mr_bar - mr_bar)/3,
             name = 'mR'
         )
         self.x = SPCTrace(
             data = data,
             centerline = data.mean(),
-            sigma = (3/ANTIBIAS_d2 * mr_bar)/3,
+            sigma = (3/antibias_d2 * mr_bar)/3,
             name = 'X'
         )
         self.xaxis_proxy = xaxis_proxy
     
     @property
     def traces(self):
+        '''The chart's traces, top panel first.'''
         return self.x, self.mr

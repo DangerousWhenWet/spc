@@ -1,3 +1,12 @@
+'''
+Control chart factors (d2, d3, c4 and the A/B/D/E families derived from them) as functions of subgroup size n.
+
+d2 and d3 come from numerical integration over the normal distribution, c4 from its gamma-function closed form.
+Because the integrals are slow, getters first consult a precomputed lookup table shipped with the package
+(see `generate_lookup_table`) and only compute on the fly for values missing from it.
+
+Factor symbols are case-sensitive (d3 and D3 are different factors), so getter names keep the standard notation.
+'''
 import concurrent.futures as cf
 from dataclasses import dataclass
 from decimal import Decimal
@@ -12,7 +21,8 @@ import numpy as np
 import scipy
 
 
-class ComputationWarning(Warning): pass
+class ComputationWarning(Warning):
+    '''A factor had to be computed on the fly (slow) because it is missing from the lookup table.'''
 
 
 LOOKUP_TABLE_PATH = pl.Path(__file__).parent / 'spc_factors_lookup_table.csv'
@@ -27,7 +37,8 @@ def get_d2(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     def func(x):
         ncdf = scipy.stats.norm.cdf(x)
@@ -35,8 +46,7 @@ def get_d2(n:int) -> float:
     
     if cached_value := fetch_from_lookup_table('d2', n):
         return cached_value
-    else:
-        return scipy.integrate.quad(func, -np.inf, np.inf)[0]
+    return scipy.integrate.quad(func, -np.inf, np.inf)[0]
 
 
 def get_d3(n:int) -> float:
@@ -47,7 +57,8 @@ def get_d3(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
     d2 = get_d2(n)
 
     def func(x, y):
@@ -57,11 +68,16 @@ def get_d3(n:int) -> float:
 
     if cached_value := fetch_from_lookup_table('d3', n):
         return cached_value
-    else:
-        y_lower, y_upper = -np.inf, np.inf
-        x_lower, x_upper= lambda y: -np.inf, lambda y: y
-        integral = scipy.integrate.dblquad(func, y_lower, y_upper, x_lower, x_upper)[0]
-        return math.sqrt(2*integral - d2**2)
+    y_lower, y_upper = -np.inf, np.inf
+
+    def x_lower(_y):
+        return -np.inf
+
+    def x_upper(y):
+        return y
+
+    integral = scipy.integrate.dblquad(func, y_lower, y_upper, x_lower, x_upper)[0]
+    return math.sqrt(2*integral - d2**2)
 
 
 def get_c4(n:int) -> float:
@@ -72,7 +88,8 @@ def get_c4(n:int) -> float:
                     Accessed April 21, 2023, from NIST/SEMATECH e-Handbook of Statistical Methods
                     website: https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc321.htm.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     def fractional_factorial(x: int) -> Decimal:
         factors = [Decimal(x - i) for i in range(math.floor(x) + 1) if (x - i) > 0] + [Decimal(math.sqrt(math.pi))]
@@ -80,11 +97,10 @@ def get_c4(n:int) -> float:
 
     if cached_value := fetch_from_lookup_table('c4', n):
         return cached_value
-    else:
-        a = math.sqrt(2/(n-1))
-        b = math.factorial(int(n/2-1)) if not n%2 else fractional_factorial(n/2-1)
-        c = math.factorial(int((n-1)/2-1)) if not (n-1)%2 else fractional_factorial((n-1)/2-1)
-        return float(Decimal(a) * Decimal(b) / Decimal(c))
+    a = math.sqrt(2/(n-1))
+    b = math.factorial(int(n/2-1)) if not n%2 else fractional_factorial(n/2-1)
+    c = math.factorial(int((n-1)/2-1)) if not (n-1)%2 else fractional_factorial((n-1)/2-1)
+    return float(Decimal(a) * Decimal(b) / Decimal(c))
 
 
 def get_A(n:int) -> float:
@@ -95,12 +111,12 @@ def get_A(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('A', n):
         return cached_value
-    else:
-        return 3 / math.sqrt(n)
+    return 3 / math.sqrt(n)
 
 
 def get_A2(n:int) -> float:
@@ -111,12 +127,12 @@ def get_A2(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('A2', n):
         return cached_value
-    else:
-        return 3 / (get_d2(n) * math.sqrt(n))
+    return 3 / (get_d2(n) * math.sqrt(n))
 
 
 def get_A3(n:int) -> float:
@@ -127,12 +143,12 @@ def get_A3(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('A3', n):
         return cached_value
-    else:
-        return 3 / (get_c4(n) * math.sqrt(n))
+    return 3 / (get_c4(n) * math.sqrt(n))
 
 
 def get_B3(n:int) -> float:
@@ -143,13 +159,13 @@ def get_B3(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('B3', n):
         return cached_value
-    else:
-        c4 = get_c4(n)
-        return max(0.0, 1 - (3/c4) * math.sqrt(1 - c4**2))
+    c4 = get_c4(n)
+    return max(0.0, 1 - (3/c4) * math.sqrt(1 - c4**2))
 
 
 def get_B4(n:int) -> float:
@@ -160,13 +176,13 @@ def get_B4(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('B4', n):
         return cached_value
-    else:
-        c4 = get_c4(n)
-        return 1 + (3/c4) * math.sqrt(1 - c4**2)
+    c4 = get_c4(n)
+    return 1 + (3/c4) * math.sqrt(1 - c4**2)
 
 
 def get_B5(n:int) -> float:
@@ -177,13 +193,13 @@ def get_B5(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('B5', n):
         return cached_value
-    else:
-        c4 = get_c4(n)
-        return max(0.0, c4 - 3 * math.sqrt(1 - c4**2))
+    c4 = get_c4(n)
+    return max(0.0, c4 - 3 * math.sqrt(1 - c4**2))
 
 
 def get_B6(n:int) -> float:
@@ -194,13 +210,13 @@ def get_B6(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('B6', n):
         return cached_value
-    else:
-        c4 = get_c4(n)
-        return c4 + 3 * math.sqrt(1 - c4**2)
+    c4 = get_c4(n)
+    return c4 + 3 * math.sqrt(1 - c4**2)
 
 
 def get_D1(n:int) -> float:
@@ -211,15 +227,16 @@ def get_D1(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('D1', n):
         return cached_value
-    else:
-        if n <= 6: return 0 # silly heuristic save lot of computation; at/below 6 this evaluates to a negative number which is irrelevant
-        d2 = get_d2(n)
-        d3 = get_d3(n)
-        return d2 - 3*d3
+    if n <= 6:
+        return 0  # silly heuristic save lot of computation; at/below 6 this evaluates to a negative number which is irrelevant
+    d2 = get_d2(n)
+    d3 = get_d3(n)
+    return d2 - 3*d3
 
 
 def get_D2(n:int) -> float:
@@ -230,14 +247,14 @@ def get_D2(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('D2', n):
         return cached_value
-    else:
-        d2 = get_d2(n)
-        d3 = get_d3(n)
-        return d2 + 3*d3
+    d2 = get_d2(n)
+    d3 = get_d3(n)
+    return d2 + 3*d3
 
 
 def get_D3(n:int) -> float:
@@ -248,15 +265,16 @@ def get_D3(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('D3', n):
         return cached_value
-    else:
-        if n <= 6: return 0 # silly heuristic save lot of computation; at/below 6 this evaluates to a negative number which is irrelevant
-        d2 = get_d2(n)
-        d3 = get_d3(n)
-        return 1 - 3 * (d3/d2)
+    if n <= 6:
+        return 0  # silly heuristic save lot of computation; at/below 6 this evaluates to a negative number which is irrelevant
+    d2 = get_d2(n)
+    d3 = get_d3(n)
+    return 1 - 3 * (d3/d2)
 
 
 def get_D4(n:int) -> float:
@@ -267,14 +285,14 @@ def get_D4(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('D4', n):
         return cached_value
-    else:
-        d2 = get_d2(n)
-        d3 = get_d3(n)
-        return 1 + 3 * (d3/d2)
+    d2 = get_d2(n)
+    d3 = get_d3(n)
+    return 1 + 3 * (d3/d2)
 
 
 def get_E2(n:int) -> float:
@@ -285,12 +303,12 @@ def get_E2(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
 
     if cached_value := fetch_from_lookup_table('E2', n):
         return cached_value
-    else:
-        return 3 / get_c4(n)
+    return 3 / get_c4(n)
 
 
 def get_E3(n:int) -> float:
@@ -301,18 +319,19 @@ def get_E3(n:int) -> float:
                     ASTM International, Manual on Presentation of Data and Control Chart Analysis - 8th Edition (2010),
                     Chapter 3, Supplement 3.A.
     '''
-    if n < 2: return float('nan')
+    if n < 2:
+        return float('nan')
     
     if cached_value := fetch_from_lookup_table('E3', n):
         return cached_value
-    else:
-        return 3 / get_d2(n)
+    return 3 / get_d2(n)
 
 
 
 
 @dataclass
 class Task:
+    '''One factor computation (symbol at subgroup size n) queued by `generate_lookup_table`.'''
     symbol: str
     n: int
     function: Callable
@@ -358,7 +377,7 @@ def generate_lookup_table(n_lower:int=2, n_upper:int=200) -> None:
     for completed_future in cf.as_completed(map_future_to_task):
         task = map_future_to_task[completed_future]
         task.result = completed_future.result()
-        records.append( dict(n=task.n, symbol=task.symbol, value=task.result) )
+        records.append({'n': task.n, 'symbol': task.symbol, 'value': task.result})
     df = pd.DataFrame.from_records(records)
 
     # Cleanup and save
@@ -368,6 +387,7 @@ def generate_lookup_table(n_lower:int=2, n_upper:int=200) -> None:
 
 
 def fetch_from_lookup_table(symbol:str, n:int) -> Optional[float]:
+    '''Precomputed value of factor `symbol` at subgroup size `n`, or None (with a ComputationWarning) if unavailable.'''
     warnings.simplefilter('ignore')
     if LOOKUP_TABLE is not None:
         try:

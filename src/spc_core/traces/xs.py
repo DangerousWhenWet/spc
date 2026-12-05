@@ -1,14 +1,18 @@
-from typing import Optional, List, Dict, Union
+'''Subgroup averages and standard deviations (X-bar/S) chart.'''
+from typing import Optional
 
-import numpy as np
 import pandas as pd
 
+from spc_core import factors
 from . import SPCTrace
-import spc_core.factors as factors
 
 
 class XSTraces:
-    def __init__(self, data:pd.DataFrame, data_column:str, grouper:str, subgroup_size:Optional[int]=None, xaxis_proxy:Optional[pd.Series]=None, reset_grouped_index=False):
+    '''
+    X-bar and S traces for observations in `data_column`, grouped into rational subgroups by `grouper`.
+    Subgroup size is inferred per subgroup unless `subgroup_size` is given.
+    '''
+    def __init__(self, data:pd.DataFrame, data_column:str, grouper:str, *, subgroup_size:Optional[int]=None, xaxis_proxy:Optional[pd.Series]=None, reset_grouped_index=False):
         allow_variable_subgroup_size = subgroup_size is None
 
         self.n = data.groupby(grouper).size() if allow_variable_subgroup_size else subgroup_size
@@ -42,4 +46,5 @@ class XSTraces:
 
     @property
     def traces(self):
+        '''The chart's traces, top panel first.'''
         return self.x, self.s
