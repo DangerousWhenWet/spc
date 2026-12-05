@@ -309,7 +309,8 @@ def get_D4(n:int) -> float:
 
 
 def get_E2(n:int) -> float:
-    ''' Return E2 control chart factor for individuals: 3/d2, for limits from the average moving range (2.660 at n=2).
+    ''' Return E2 control chart factor for individuals: 3/d2, for limits from the average moving range (2.6587 at n=2,
+        usually tabled as 2.660 because it is computed from d2 rounded to 1.128).
         Required:
             n: number of observations per sample
         source: "Mathematical Relations and Tables of Factors of Computing Control Chart Lines."

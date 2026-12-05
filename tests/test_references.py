@@ -144,7 +144,7 @@ DEFINITIONS = {
     'D2': lambda n: factors.get_d2(n) + 3 * factors.get_d3(n),
     'D3': lambda n: max(0.0, 1 - 3 * factors.get_d3(n) / factors.get_d2(n)),
     'D4': lambda n: 1 + 3 * factors.get_d3(n) / factors.get_d2(n),
-    'E2': lambda n: 3 / factors.get_d2(n),  # individuals limits from moving ranges: 2.660 at n=2
+    'E2': lambda n: 3 / factors.get_d2(n),  # individuals limits from moving ranges: 2.6587 at n=2 (tabled 2.660)
     'E3': lambda n: 3 / factors.get_c4(n),
 }
 
