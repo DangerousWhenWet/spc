@@ -1,0 +1,6 @@
+# The sdist carries everything needed to run the test suite and the examples against the built package.
+graft tests
+graft examples
+include CHANGELOG.md RELEASING.md
+global-exclude __pycache__ *.py[cod]
+include scripts/*.sh

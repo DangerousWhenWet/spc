@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to spc-core. Versions follow [semantic versioning](https://semver.org/); while the version is 0.x,
+a minor release (0.2, 0.3, ...) may change the API.
+
+## 0.1.0 (unreleased)
+
+First release.
+
+- Charts, each with control limits, Western Electric rules 1-4 and a `to_frame()` table of the results:
+  - `xmr`: individuals and moving ranges.
+  - `xbar_r` / `xbar_r_from_values`: subgroup averages and ranges; sigma from ranges, precision-weighted (MVLUE,
+    default) or a plain average (UWAVE).
+  - `xbar_s` / `xbar_s_from_values`: subgroup averages and standard deviations; sigma precision-weighted (MVLUE,
+    default), a plain average (UWAVE) or pooled (RMSDF).
+  - `p_chart` / `p_chart_from_flags`: proportion nonconforming.
+- Subgroup sizes may vary: limits follow each subgroup's size.
+- Limits from a baseline (a slice or mask of the points) or from known values ("standards given").
+- Control chart factors calculated from first principles (d2 and d3 by numerical integration, c4 from its closed
+  form, and the A, B, D and E families from those), with a shipped table up to n = 200; the `scipy` extra computes
+  d2/d3-based factors beyond it.
+- Optional plotting with plotly (`spc-core[plotly]`) or matplotlib (`spc-core[matplotlib]`).
+- Tested against R's qcc package and textbook examples (Montgomery, Wheeler).
