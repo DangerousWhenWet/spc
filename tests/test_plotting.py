@@ -4,17 +4,16 @@ import importlib
 import json
 import sys
 
+import pandas as pd
 import pytest
 
 import _snapshot as snap
-from spc_core.traces.p import PTrace
-from spc_core.charts import xmr
-from spc_core.traces.xr import XRTraces
+from spc_core.charts import p_chart_from_flags, xbar_r_from_values, xmr
 from spc_core.traces.xs import XSTraces
 
 
 FIXTURE = json.loads(snap.FIXTURE_PATH.read_text())
-CASES = snap.chart_cases(FIXTURE['inputs'], None, XRTraces, XSTraces, PTrace)
+CASES = snap.chart_cases(FIXTURE['inputs'], None, None, XSTraces, None)
 
 
 @pytest.mark.parametrize('case', sorted(set(FIXTURE['figures']) & set(CASES)))
@@ -43,6 +42,39 @@ def test_plotly_xmr_figure_matches_legacy_except_mr_zone_rule_highlights():
     snap.assert_matches(figure['data'], legacy_without_mr_zone_rules)
     snap.assert_matches(figure['layout'], legacy['layout'])
 
+
+def _plotly():
+    pytest.importorskip('plotly')
+    return importlib.import_module('spc_core.plotting.plotly')
+
+
+def _limit_traces(figure):
+    '''Step-line limit traces (drawn when limits vary) and labelled horizontal limit lines (when they do not).'''
+    steps = [trace for trace in figure.data if trace.line.shape == 'hvh']
+    labels = [annotation.text for annotation in figure.layout.annotations]
+    return steps, labels
+
+
+def test_plotly_xbar_r_draws_varying_limits_as_steps_and_constant_limits_as_labelled_lines():
+    plotly_backend = _plotly()
+    variable = pd.DataFrame(FIXTURE['inputs']['subgroups_variable']['rows'])
+    steps, _ = _limit_traces(plotly_backend.plot_xr(xbar_r_from_values(variable['value'], variable['group'])))
+    assert len(steps) == 5  # UCL and LCL on the X-bar panel; UCL, LCL and the center line (d2 * sigma) on R
+    fixed = pd.DataFrame(FIXTURE['inputs']['subgroups_fixed']['rows'])
+    steps, labels = _limit_traces(plotly_backend.plot_xr(xbar_r_from_values(fixed['value'], fixed['group'])))
+    assert not steps
+    assert sum(label.startswith('UCL') for label in labels) == 2
+
+
+def test_plotly_p_chart():
+    plotly_backend = _plotly()
+    rows = pd.DataFrame(FIXTURE['inputs']['proportions_variable']['rows'])
+    figure = plotly_backend.plot_p(p_chart_from_flags(~rows['passed'], rows['group']), yaxis_title='Out of spec')
+    steps, labels = _limit_traces(figure)
+    assert len(steps) == 2
+    assert any(label.startswith('Average') and label.endswith('%') for label in labels)  # p center shown as percent
+
+
 def test_matplotlib_draws_zones_and_data():
     matplotlib = pytest.importorskip('matplotlib')
     matplotlib.use('Agg')
@@ -57,7 +89,12 @@ def test_matplotlib_draws_zones_and_data():
     draw_spc_matplotlib(ax, result.mr)
     zone_a_high, zone_a_low = ax.get_lines()[-8:-6]  # lines are drawn zone by zone (high, low), then the data
     assert (zone_a_high.get_ydata()[0], zone_a_low.get_ydata()[0]) == (result.mr.ucl, 0)  # zone A = control limits
-    draw_spc_matplotlib(ax, CASES['xr_fixed']().x)  # legacy traces still supported (scalar limits only)
+    draw_spc_matplotlib(ax, CASES['xs_fixed']().x)  # legacy traces still supported
+    rows = pd.DataFrame(FIXTURE['inputs']['subgroups_variable']['rows'])
+    before = len(ax.get_lines())
+    draw_spc_matplotlib(ax, xbar_r_from_values(rows['value'], rows['group']).xbar)  # limits vary with subgroup size
+    zone_a_high = ax.get_lines()[before]
+    assert len(set(zone_a_high.get_ydata())) > 1  # drawn as a step line, not one horizontal line
     plt.close(fig)
 
 

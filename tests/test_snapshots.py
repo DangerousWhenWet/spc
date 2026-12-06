@@ -5,13 +5,12 @@ import json
 import pytest
 
 import _snapshot as snap
-from spc_core.traces.p import PTrace
-from spc_core.traces.xr import XRTraces
 from spc_core.traces.xs import XSTraces
 
 
 FIXTURE = json.loads(snap.FIXTURE_PATH.read_text())
-CASES = snap.chart_cases(FIXTURE['inputs'], None, XRTraces, XSTraces, PTrace)  # legacy XmR: see test_xmr.py
+# legacy XmR, X-bar/R and p: see test_xmr.py and test_subgroup_charts.py
+CASES = snap.chart_cases(FIXTURE['inputs'], None, None, XSTraces, None)
 
 
 def test_inputs_are_reproducible():

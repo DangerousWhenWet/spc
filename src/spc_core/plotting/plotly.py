@@ -13,10 +13,8 @@ try:
 except ImportError as exc:
     raise ImportError("spc_core.plotting.plotly requires plotly; install it with: pip install 'spc-core[plotly]'") from exc
 
-from spc_core.charts import Panel, XmRResult
+from spc_core.charts import Panel, PResult, XbarRResult, XmRResult
 from spc_core.traces import SPCTrace
-from spc_core.traces.p import PTrace
-from spc_core.traces.xr import XRTraces
 from spc_core.traces.xs import XSTraces
 
 
@@ -77,9 +75,17 @@ def _panel_pattern_points(panel: Panel, rule_number: int) -> Optional[pd.Series]
     return panel.values.where(in_pattern)
 
 
+def _scalar_if_constant(limit: Union[float, pd.Series]) -> Union[float, pd.Series]:
+    '''A per-point limit that never changes (equal subgroup sizes) is drawn as one labelled horizontal line.'''
+    if isinstance(limit, pd.Series) and limit.nunique(dropna=False) == 1:
+        return float(limit.iloc[0])
+    return limit
+
+
 def _drawable(item: Union[Panel, SPCTrace]) -> _Drawable:
     if isinstance(item, Panel):
-        return _Drawable(item.values, item.center_line, item.ucl, item.lcl, is_proportion=False,
+        return _Drawable(item.values, _scalar_if_constant(item.center_line), _scalar_if_constant(item.ucl),
+                         _scalar_if_constant(item.lcl), is_proportion=item.name == 'p',
                          pattern_points=partial(_panel_pattern_points, item))
     return _Drawable(item.data, item.centerline, item.centerline + 3 * item.sigma, item.centerline - 3 * item.sigma,
                      is_proportion=item.is_proportion, pattern_points=partial(_legacy_pattern_points, item))
@@ -107,9 +113,11 @@ def _draw_rule_highlights(fig: go.Figure, item: _Drawable, show_weco_rules: List
 
 
 def _draw_hlines(fig: go.Figure, item: _Drawable, control_limits: tuple, spec_limits: tuple, cell: dict) -> None:
-    '''Centerline, scalar control limits and finite spec limits as labelled horizontal lines.'''
+    '''Scalar centerline and control limits, and finite spec limits, as labelled horizontal lines.'''
     (ucl, lcl), (lsl, usl) = control_limits, spec_limits
-    hlines = [(item.center_line, {'width': 3, 'dash': 'solid', 'color': 'grey'}, 'Average')]
+    hlines = []
+    if not isinstance(item.center_line, pd.Series):
+        hlines.append((item.center_line, {'width': 3, 'dash': 'solid', 'color': 'grey'}, 'Average'))
     if not isinstance(ucl, pd.Series):
         hlines.append((ucl, {'width': 2, 'dash': 'dash', 'color': 'grey'}, 'UCL'))
     if not isinstance(lcl, pd.Series):
@@ -122,6 +130,18 @@ def _draw_hlines(fig: go.Figure, item: _Drawable, control_limits: tuple, spec_li
         as_percent = item.is_proportion and label == 'Average'
         fig.add_hline(y=value, line=line_dict,
                       annotation_text=f"{label}: {value:.01%}" if as_percent else f"{label}: {value:.04g}", **cell)
+
+
+def _draw_staircases(fig: go.Figure, item: _Drawable, control_limits: tuple, cell: dict) -> None:
+    '''Limits (and, e.g. for ranges, the center line) that vary with subgroup size, drawn as "staircase" lines.'''
+    levels = [(limit, {'width': 2, 'dash': 'dash', 'color': 'grey'}) for limit in control_limits]
+    levels.append((item.center_line, {'width': 3, 'dash': 'solid', 'color': 'grey'}))
+    for level, line in levels:
+        if isinstance(level, pd.Series):
+            fig.add_trace(
+                go.Scatter(x=level.index, y=level, mode='lines', line=line,
+                           showlegend=False, line_shape='hvh', hoverinfo='none', connectgaps=True),
+                **cell)
 
 
 def draw_spc_plotly(fig: go.Figure, trace: Union[Panel, SPCTrace], *, show_weco_rules: Optional[List[int]] = None,
@@ -146,17 +166,10 @@ def draw_spc_plotly(fig: go.Figure, trace: Union[Panel, SPCTrace], *, show_weco_
         **kwargs
     ), **cell)
 
-    # If control limits have been defined for variable subgroup size, draw them as "staircase" lines
     control_limits = (item.ucl, item.lcl)
     if clamp_control_limits:
         control_limits = tuple(clamp(limit, *clamp_control_limits) for limit in control_limits)
-    for limit in control_limits:
-        if isinstance(limit, pd.Series):
-            fig.add_trace(
-                go.Scatter(x=limit.index, y=limit, mode='lines', line={'width': 2, 'dash': 'dash', 'color': 'grey'},
-                           showlegend=False, line_shape='hvh', hoverinfo='none', connectgaps=True),
-                **cell)
-
+    _draw_staircases(fig, item, control_limits, cell)
     _draw_hlines(fig, item, control_limits, (lsl, usl), cell)
     fig.update_layout(
         hovermode='x unified',
@@ -243,7 +256,7 @@ def plot_xmr(xmr: XmRResult, *, xaxis_title: Optional[str] = None, yaxis_titles:
     })
 
 
-def plot_xr(xr: XRTraces, *, xaxis_title: Optional[str] = None, yaxis_titles: Optional[Sequence[str]] = None,
+def plot_xr(xr: XbarRResult, *, xaxis_title: Optional[str] = None, yaxis_titles: Optional[Sequence[str]] = None,
             plotly_theme: Optional[str] = 'seaborn', show_weco_rules: Optional[List[int]] = None,
             lsl: Optional[float] = None, usl: Optional[float] = None,
             hover_customdata: Optional[List[Any]] = None, hover_template: Optional[List[str]] = None,
@@ -252,7 +265,7 @@ def plot_xr(xr: XRTraces, *, xaxis_title: Optional[str] = None, yaxis_titles: Op
     Subgroup averages (X-bar) and ranges (R) chart as a two-row figure.
     Extra keyword arguments are passed to each data trace's `go.Scatter` (e.g. line_color, mode).
     '''
-    return _two_panel_figure(xr.traces, xr.xaxis_proxy, _XR_LAYOUT, {
+    return _two_panel_figure((xr.xbar, xr.r), None, _XR_LAYOUT, {
         'xaxis_title': xaxis_title, 'yaxis_titles': yaxis_titles, 'plotly_theme': plotly_theme,
         'show_weco_rules': show_weco_rules, 'lsl': lsl, 'usl': usl,
         'hover_customdata': hover_customdata, 'hover_template': hover_template, 'scatter_kwargs': scatter_kwargs,
@@ -275,13 +288,13 @@ def plot_xs(xs: XSTraces, *, xaxis_title: Optional[str] = None, yaxis_titles: Op
     })
 
 
-def plot_p(p: PTrace, *, xaxis_title: Optional[str] = None, yaxis_title: Optional[str] = None,
+def plot_p(p: PResult, *, xaxis_title: Optional[str] = None, yaxis_title: Optional[str] = None,
            plotly_theme: Optional[str] = 'seaborn', show_weco_rules: Optional[List[int]] = None,
            lsl: Optional[float] = None, usl: Optional[float] = None,
            hover_customdata: Optional[List[Any]] = None, hover_template: Optional[List[str]] = None,
            **scatter_kwargs) -> go.Figure:
     '''
-    Proportion (p) chart as a single-panel figure, y axis formatted as percent.
+    Proportion nonconforming (p) chart as a single-panel figure, y axis formatted as percent.
     Extra keyword arguments are passed to the data trace's `go.Scatter` (e.g. line_color, mode).
     '''
     hover_customdata = hover_customdata or [None]
@@ -290,13 +303,12 @@ def plot_p(p: PTrace, *, xaxis_title: Optional[str] = None, yaxis_title: Optiona
     fig = make_subplots(rows=1, cols=1, specs=[[{'secondary_y': True}]])
     fig.update_layout(
         template=plotly_theme, margin={'l': 0, 'r': 0, 't': 0, 'b': 0}, paper_bgcolor='rgba(0,0,0,0)',
-        yaxis_title=_axis_title(yaxis_title, '%-conforms'),
+        yaxis_title=_axis_title(yaxis_title, 'p'),
     )
     fig.update_yaxes(range=[-0.05, 1.05], tickformat='.1%')
-    _apply_xaxis_proxy(fig, p.xaxis_proxy, len(p.data))
     if xaxis_title:
         fig.update_xaxes(title_text=f"<b>{xaxis_title}</b>")
 
-    draw_spc_plotly(fig, p, show_weco_rules=show_weco_rules, clamp_control_limits=(0.0, 1.0), lsl=lsl, usl=usl,
+    draw_spc_plotly(fig, p.p, show_weco_rules=show_weco_rules, clamp_control_limits=(0.0, 1.0), lsl=lsl, usl=usl,
                     hovertemplate=hover_template[0], customdata=hover_customdata[0], **scatter_kwargs)
     return fig
