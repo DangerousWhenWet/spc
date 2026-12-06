@@ -2,13 +2,13 @@
 from dataclasses import dataclass
 from typing import Iterable, Literal, Optional, Union
 
-import numpy as np
 import pandas as pd
 
 from spc_core import factors
-from spc_core.charts.common import Baseline, baseline_mask, known_value
+from spc_core.charts.averages import estimates, factor_per_size, subgroup_inputs, xbar_panel
+from spc_core.charts.common import Baseline, baseline_mask
 from spc_core.charts.panel import Panel
-from spc_core.charts.subgroups import Labels, aligned, subgroup_summary
+from spc_core.charts.subgroups import Labels, subgroup_summary
 from spc_core.rules import weco_signals
 
 SigmaMethod = Literal['uwave', 'mvlue']
@@ -34,11 +34,6 @@ class XbarRResult:
         return frame
 
 
-def _factor(getter, sizes: pd.Series) -> pd.Series:
-    '''A control chart factor per subgroup size (NaN where it is undefined, i.e. n < 2).'''
-    return sizes.map(lambda n: getter(int(n)) if n >= 2 else np.nan).astype(float)
-
-
 def _sigma_from_ranges(ranges: pd.Series, sizes: pd.Series, method: SigmaMethod) -> float:
     '''
     Process sigma from subgroup ranges, each scaled by d2 for its own size:
@@ -47,65 +42,23 @@ def _sigma_from_ranges(ranges: pd.Series, sizes: pd.Series, method: SigmaMethod)
         uwave: the plain average of R_i / d2(n_i)                      (qcc's default, "UWAVE-R")
     Both equal R-bar / d2 when all subgroups have the same size.
     '''
-    d2 = _factor(factors.get_d2, sizes)
-    estimates = ranges / d2
-    usable = estimates.notna()
+    d2 = factor_per_size(factors.get_d2, sizes)
+    per_subgroup = ranges / d2
+    usable = per_subgroup.notna()
     if not usable.any():
         raise ValueError('the baseline needs at least one subgroup of two or more observations to estimate sigma')
     if method == 'uwave':
-        return float(estimates[usable].mean())
+        return float(per_subgroup[usable].mean())
     if method == 'mvlue':
-        weights = (d2 / _factor(factors.get_d3, sizes)) ** 2
-        return float((estimates[usable] * weights[usable]).sum() / weights[usable].sum())
+        weights = (d2 / factor_per_size(factors.get_d3, sizes)) ** 2
+        return float((per_subgroup[usable] * weights[usable]).sum() / weights[usable].sum())
     raise ValueError(f"sigma_method must be 'uwave' or 'mvlue'; got {method!r}")
-
-
-def _subgroup_inputs(means, ranges, sizes):
-    '''(means, ranges, sizes) as Series on one index (the means' index, or positions); ranges of single observations
-    are missing.'''
-    if not isinstance(means, pd.Series):
-        means = list(means)
-    index = means.index if isinstance(means, pd.Series) else pd.RangeIndex(len(means))
-    xbar = aligned('means', means, index)
-    n = aligned('sizes', sizes, index)
-    if (n < 1).any() or n.isna().any():
-        raise ValueError('every subgroup size must be at least 1')
-    return xbar, aligned('ranges', ranges, index).where(n >= 2), n
-
-
-def _grand_mean(xbar: pd.Series, n: pd.Series) -> float:
-    '''Size-weighted average of the subgroup means (the mean of all their observations).'''
-    present = xbar.notna()
-    if not present.any():
-        raise ValueError('the baseline has no subgroups with values to compute the center line from')
-    return float((xbar[present] * n[present]).sum() / n[present].sum())
-
-
-def _estimates(xbar: pd.Series, r: pd.Series, n: pd.Series, in_baseline: np.ndarray, *, center: Optional[float],
-               sigma: Optional[float], sigma_method: SigmaMethod):
-    '''(grand mean, sigma-hat, mask of the subgroups actually used): known values where given, baseline estimates
-    otherwise.'''
-    known_center, known_sigma = known_value('center', center), known_value('sigma', sigma, positive=True)
-    grand_mean = known_center if known_center is not None else _grand_mean(xbar[in_baseline], n[in_baseline])
-    sigma_hat = known_sigma if known_sigma is not None else _sigma_from_ranges(r[in_baseline], n[in_baseline],
-                                                                                sigma_method)
-    used = in_baseline if known_center is None or known_sigma is None else np.zeros(len(n), dtype=bool)
-    return grand_mean, sigma_hat, used
-
-
-def _xbar_panel(xbar: pd.Series, n: pd.Series, grand_mean: float, sigma_hat: float, rules: Iterable[int]) -> Panel:
-    sigma_xbar = sigma_hat / np.sqrt(n)
-    return Panel(
-        name='xbar', values=xbar, center_line=grand_mean,
-        ucl=grand_mean + 3 * sigma_xbar, lcl=grand_mean - 3 * sigma_xbar, sigma=sigma_xbar,
-        signals=weco_signals(xbar, grand_mean, sigma_xbar.to_numpy(), rules=rules),
-    )
 
 
 def _r_panel(r: pd.Series, n: pd.Series, sigma_hat: float, rules: Iterable[int]) -> Panel:
     # limits (d2 +/- 3 d3) sigma-hat, lower clipped at 0: the same as D2 and D1 sigma-hat, written from d2 and d3
-    r_center = _factor(factors.get_d2, n) * sigma_hat
-    sigma_r = _factor(factors.get_d3, n) * sigma_hat
+    r_center = factor_per_size(factors.get_d2, n) * sigma_hat
+    sigma_r = factor_per_size(factors.get_d3, n) * sigma_hat
     return Panel(
         name='r', values=r, center_line=r_center,
         ucl=r_center + 3 * sigma_r, lcl=(r_center - 3 * sigma_r).clip(lower=0.0), sigma=sigma_r,
@@ -131,10 +84,11 @@ def xbar_r(means: Union[pd.Series, Iterable[float]], ranges: Union[pd.Series, It
     `center` and `sigma` replace the estimates ("standards given"), each independently. Only rule 1 is evaluated on
     the R panel by default: ranges are skewed, so the zone rules (2-4) do not apply cleanly.
     '''
-    xbar, r, n = _subgroup_inputs(means, ranges, sizes)
-    grand_mean, sigma_hat, used = _estimates(xbar, r, n, baseline_mask(baseline, len(n)), center=center, sigma=sigma,
-                                             sigma_method=sigma_method)
-    return XbarRResult(xbar=_xbar_panel(xbar, n, grand_mean, sigma_hat, xbar_rules),
+    xbar, r, n = subgroup_inputs(means, ranges, sizes, 'ranges')
+    grand_mean, sigma_hat, used = estimates(xbar, r, n, baseline_mask(baseline, len(n)), center=center, sigma=sigma,
+                                            sigma_from=lambda ranges, sizes: _sigma_from_ranges(ranges, sizes,
+                                                                                                 sigma_method))
+    return XbarRResult(xbar=xbar_panel(xbar, n, grand_mean, sigma_hat, xbar_rules),
                        r=_r_panel(r, n, sigma_hat, r_rules), sizes=n, baseline=pd.Series(used, index=n.index))
 
 
