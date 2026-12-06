@@ -1,0 +1,44 @@
+# Reference results from R's qcc package (Scrucca), used by tests/test_subgroup_charts.py.
+# Regenerate (writes tests/fixtures/qcc_reference.json):
+#   docker run --rm -v "$PWD/tests/fixtures:/work" -w /work <image with R and qcc> Rscript qcc_reference.R
+# Data: pistonrings (Montgomery, Introduction to SQC, Example 6.1) and orangejuice (Example 7.1), as shipped with qcc.
+suppressMessages(library(qcc))
+
+num <- function(x) ifelse(is.na(x), "null", formatC(x, digits = 17, format = "g"))
+vec <- function(x) paste0("[", paste(num(as.numeric(x)), collapse = ","), "]")
+obj <- function(...) { kv <- list(...); paste0("{", paste(sprintf('"%s":%s', names(kv), unlist(kv)), collapse = ","), "}") }
+
+xbar_case <- function(groups, method) {
+  q <- qcc(groups, type = "xbar", std.dev = method, plot = FALSE)
+  obj(values = paste0("[", paste(apply(groups, 1, vec), collapse = ","), "]"),
+      sizes = vec(q$sizes), statistics = vec(q$statistics), center = num(q$center), std_dev = num(q$std.dev),
+      lcl = vec(q$limits[, "LCL"]), ucl = vec(q$limits[, "UCL"]))
+}
+r_case <- function(groups) {
+  q <- qcc(groups, type = "R", plot = FALSE)
+  obj(statistics = vec(q$statistics), center = num(q$center), std_dev = num(q$std.dev),
+      lcl = vec(q$limits[, "LCL"]), ucl = vec(q$limits[, "UCL"]))
+}
+p_case <- function(counts, sizes) {
+  q <- qcc(counts, sizes = sizes, type = "p", plot = FALSE)
+  obj(counts = vec(counts), sizes = vec(sizes), statistics = vec(q$statistics), center = num(q$center),
+      lcl = vec(q$limits[, "LCL"]), ucl = vec(q$limits[, "UCL"]))
+}
+
+data(pistonrings)
+rings <- with(pistonrings, qcc.groups(diameter, sample))[1:25, ]
+rings_variable <- rings
+rings_variable[cbind(c(2, 5, 5, 9, 12, 12, 17, 21, 24, 24), c(5, 4, 5, 1, 2, 5, 3, 5, 1, 2))] <- NA
+
+data(orangejuice)
+juice <- subset(orangejuice, trial)
+juice_sizes <- 40 + 10 * (seq_len(nrow(juice)) %% 3)  # 50, 60, 40, ... (counts stay below every size)
+
+cat(obj(
+  r_version = sprintf('"%s"', R.version.string), qcc_version = sprintf('"%s"', packageVersion("qcc")),
+  d2 = vec(qcc.options("exp.R.unscaled")[1:25]), d3 = vec(qcc.options("se.R.unscaled")[1:25]),
+  xbar_fixed_uwave = xbar_case(rings, "UWAVE-R"), xbar_fixed_mvlue = xbar_case(rings, "MVLUE-R"),
+  r_fixed = r_case(rings),
+  xbar_variable_uwave = xbar_case(rings_variable, "UWAVE-R"), xbar_variable_mvlue = xbar_case(rings_variable, "MVLUE-R"),
+  p_fixed = p_case(juice$D, juice$size), p_variable = p_case(juice$D, juice_sizes)
+), file = "qcc_reference.json")

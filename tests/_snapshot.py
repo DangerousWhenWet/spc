@@ -189,7 +189,9 @@ def chart_cases(inputs, xmr_cls, xr_cls, xs_cls, p_cls) -> Dict[str, Callable[[]
         'p_fixed': lambda: p_cls(frame(p_fixed), 'passed', 'group', subgroup_size=p_fixed['subgroup_size']),
         'p_variable': lambda: p_cls(frame(p_variable), 'passed', 'group'),
     }
-    return cases if xmr_cls else {name: case for name, case in cases.items() if not name.startswith('xmr_')}
+    # legacy classes that no longer exist are passed as None; their cases are checked against the new charts directly
+    available = {'xmr': xmr_cls, 'xr': xr_cls, 'xs': xs_cls, 'p': p_cls}
+    return {name: case for name, case in cases.items() if available[name.split('_', maxsplit=1)[0]] is not None}
 
 
 # (chart case, extra kwargs) pairs whose plotly figure is pinned
