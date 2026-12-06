@@ -1,4 +1,4 @@
-# Reference results from R's qcc package (Scrucca), used by tests/test_subgroup_charts.py.
+# Reference results from R's qcc package (Scrucca), used by tests/test_subgroup_charts.py and test_xbar_s.py.
 # Regenerate (writes tests/fixtures/qcc_reference.json):
 #   docker run --rm -v "$PWD/tests/fixtures:/work" -w /work <image with R and qcc> Rscript qcc_reference.R
 # Data: pistonrings (Montgomery, Introduction to SQC, Example 6.1) and orangejuice (Example 7.1), as shipped with qcc.
@@ -12,6 +12,11 @@ xbar_case <- function(groups, method) {
   q <- qcc(groups, type = "xbar", std.dev = method, plot = FALSE)
   obj(values = paste0("[", paste(apply(groups, 1, vec), collapse = ","), "]"),
       sizes = vec(q$sizes), statistics = vec(q$statistics), center = num(q$center), std_dev = num(q$std.dev),
+      lcl = vec(q$limits[, "LCL"]), ucl = vec(q$limits[, "UCL"]))
+}
+s_case <- function(groups, method) {
+  q <- qcc(groups, type = "S", std.dev = method, plot = FALSE)
+  obj(statistics = vec(q$statistics), center = num(q$center), std_dev = num(q$std.dev),
       lcl = vec(q$limits[, "LCL"]), ucl = vec(q$limits[, "UCL"]))
 }
 r_case <- function(groups) {
@@ -39,6 +44,12 @@ cat(obj(
   d2 = vec(qcc.options("exp.R.unscaled")[1:25]), d3 = vec(qcc.options("se.R.unscaled")[1:25]),
   xbar_fixed_uwave = xbar_case(rings, "UWAVE-R"), xbar_fixed_mvlue = xbar_case(rings, "MVLUE-R"),
   r_fixed = r_case(rings),
+  xbar_fixed_uwave_sd = xbar_case(rings, "UWAVE-SD"), xbar_fixed_mvlue_sd = xbar_case(rings, "MVLUE-SD"),
+  xbar_fixed_rmsdf = xbar_case(rings, "RMSDF"),
+  xbar_variable_uwave_sd = xbar_case(rings_variable, "UWAVE-SD"),
+  xbar_variable_mvlue_sd = xbar_case(rings_variable, "MVLUE-SD"), xbar_variable_rmsdf = xbar_case(rings_variable, "RMSDF"),
+  s_fixed_uwave_sd = s_case(rings, "UWAVE-SD"), s_fixed_rmsdf = s_case(rings, "RMSDF"),
+  s_variable_uwave_sd = s_case(rings_variable, "UWAVE-SD"),
   xbar_variable_uwave = xbar_case(rings_variable, "UWAVE-R"), xbar_variable_mvlue = xbar_case(rings_variable, "MVLUE-R"),
   p_fixed = p_case(juice$D, juice$size), p_variable = p_case(juice$D, juice_sizes)
 ), file = "qcc_reference.json")
