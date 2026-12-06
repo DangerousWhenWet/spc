@@ -6,11 +6,9 @@ import numpy as np
 import pandas as pd
 
 from spc_core import factors
+from spc_core.charts.common import Baseline, baseline_mask, known_value
 from spc_core.charts.panel import Panel
 from spc_core.rules import weco_signals
-
-Baseline = Union[slice, Iterable[bool], None]
-
 
 @dataclass(frozen=True)
 class XmRResult:
@@ -28,28 +26,6 @@ class XmRResult:
         frame['baseline'] = self.baseline
         frame['any_signal'] = self.x.signals.any(axis=1) | self.mr.signals.any(axis=1)
         return frame
-
-
-def _baseline_mask(baseline: Baseline, n: int) -> np.ndarray:
-    if baseline is None:
-        return np.ones(n, dtype=bool)
-    if isinstance(baseline, slice):
-        mask = np.zeros(n, dtype=bool)
-        mask[baseline] = True
-        return mask
-    mask = np.asarray(baseline, dtype=bool)
-    if mask.shape != (n,):
-        raise ValueError(f'baseline mask has shape {mask.shape}; expected ({n},) to match the values')
-    return mask
-
-
-def _known_value(name: str, value: Optional[float], positive: bool = False) -> Optional[float]:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, (int, float, np.number)) or not np.isfinite(value) \
-            or (positive and value <= 0):
-        raise ValueError(f'{name} must be a finite {"positive " if positive else ""}number; got {value!r}')
-    return float(value)
 
 
 def _center_and_mr_bar(x: pd.Series, mr: pd.Series, in_baseline: np.ndarray, center: Optional[float],
@@ -90,9 +66,9 @@ def xmr(values: Union[pd.Series, Iterable[float]], baseline: Baseline = None, *,
     '''
     x = pd.Series(values, dtype=float) if not isinstance(values, pd.Series) else values.astype(float)
     mr = x.diff().abs()
-    x_bar, mr_bar, in_baseline = _center_and_mr_bar(x, mr, _baseline_mask(baseline, len(x)),
-                                                    _known_value('center', center),
-                                                    _known_value('sigma', sigma, positive=True))
+    x_bar, mr_bar, in_baseline = _center_and_mr_bar(x, mr, baseline_mask(baseline, len(x)),
+                                                    known_value('center', center),
+                                                    known_value('sigma', sigma, positive=True))
 
     sigma_x = mr_bar / factors.get_d2(2)
     x_panel = Panel(
