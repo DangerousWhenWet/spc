@@ -1,7 +1,6 @@
 '''Plotly rendering for SPC charts. Requires the `plotly` extra: pip install 'spc-core[plotly]'.'''
 from dataclasses import dataclass
-from functools import partial
-from typing import Any, Callable, List, Optional, Sequence, Tuple, Union
+from typing import Any, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -13,9 +12,7 @@ try:
 except ImportError as exc:
     raise ImportError("spc_core.plotting.plotly requires plotly; install it with: pip install 'spc-core[plotly]'") from exc
 
-from spc_core.charts import Panel, PResult, XbarRResult, XmRResult
-from spc_core.traces import SPCTrace
-from spc_core.traces.xs import XSTraces
+from spc_core.charts import Panel, PResult, XbarRResult, XbarSResult, XmRResult
 
 
 D3 = qualitative_color_scales.D3
@@ -45,36 +42,6 @@ RULE_STYLES = {
 }
 
 
-@dataclass(frozen=True)
-class _Drawable:
-    '''What the drawing code needs, from either a chart Panel or a legacy SPCTrace.'''
-    values: pd.Series
-    center_line: float
-    ucl: Union[float, pd.Series]
-    lcl: Union[float, pd.Series]
-    is_proportion: bool
-    pattern_points: Callable[[int], Optional[pd.Series]]  # rule -> values of points in its patterns (NaN elsewhere)
-
-
-def _legacy_pattern_points(trace: SPCTrace, rule_number: int) -> Optional[pd.Series]:
-    event_slices = list(trace.get_weco_event_slices(rule_number))
-    if not event_slices:
-        return None
-    points = pd.concat(event_slices)
-    # duplicate indices when the left and right edges of two back-to-back event slices overlap
-    points = points[~points.index.duplicated(keep='first')]
-    return points.reindex_like(trace.data)
-
-
-def _panel_pattern_points(panel: Panel, rule_number: int) -> Optional[pd.Series]:
-    if f'rule_{rule_number}' not in panel.signals.columns or not (spans := panel.events(rule_number)):
-        return None
-    in_pattern = np.zeros(len(panel.values), dtype=bool)
-    for start, end in spans:
-        in_pattern[start:end + 1] = True
-    return panel.values.where(in_pattern)
-
-
 def _scalar_if_constant(limit: Union[float, pd.Series]) -> Union[float, pd.Series]:
     '''A per-point limit that never changes (equal subgroup sizes) is drawn as one labelled horizontal line.'''
     if isinstance(limit, pd.Series) and limit.nunique(dropna=False) == 1:
@@ -82,13 +49,30 @@ def _scalar_if_constant(limit: Union[float, pd.Series]) -> Union[float, pd.Serie
     return limit
 
 
-def _drawable(item: Union[Panel, SPCTrace]) -> _Drawable:
-    if isinstance(item, Panel):
-        return _Drawable(item.values, _scalar_if_constant(item.center_line), _scalar_if_constant(item.ucl),
-                         _scalar_if_constant(item.lcl), is_proportion=item.name == 'p',
-                         pattern_points=partial(_panel_pattern_points, item))
-    return _Drawable(item.data, item.centerline, item.centerline + 3 * item.sigma, item.centerline - 3 * item.sigma,
-                     is_proportion=item.is_proportion, pattern_points=partial(_legacy_pattern_points, item))
+@dataclass(frozen=True)
+class _Drawable:
+    '''A panel as drawn: limits that never change (equal subgroup sizes) collapse to scalars.'''
+    panel: Panel
+    values: pd.Series
+    center_line: Union[float, pd.Series]
+    ucl: Union[float, pd.Series]
+    lcl: Union[float, pd.Series]
+    is_proportion: bool
+
+    def pattern_points(self, rule_number: int) -> Optional[pd.Series]:
+        '''Values of the points in the rule's patterns (NaN elsewhere), or None if it has none or was not evaluated.'''
+        panel = self.panel
+        if f'rule_{rule_number}' not in panel.signals.columns or not (spans := panel.events(rule_number)):
+            return None
+        in_pattern = np.zeros(len(panel.values), dtype=bool)
+        for start, end in spans:
+            in_pattern[start:end + 1] = True
+        return panel.values.where(in_pattern)
+
+
+def _drawable(panel: Panel) -> _Drawable:
+    return _Drawable(panel, panel.values, _scalar_if_constant(panel.center_line), _scalar_if_constant(panel.ucl),
+                     _scalar_if_constant(panel.lcl), is_proportion=panel.name == 'p')
 
 
 def _draw_rule_highlights(fig: go.Figure, item: _Drawable, show_weco_rules: List[int], cell: dict) -> pd.Series:
@@ -144,12 +128,12 @@ def _draw_staircases(fig: go.Figure, item: _Drawable, control_limits: tuple, cel
                 **cell)
 
 
-def draw_spc_plotly(fig: go.Figure, trace: Union[Panel, SPCTrace], *, show_weco_rules: Optional[List[int]] = None,
+def draw_spc_plotly(fig: go.Figure, trace: Panel, *, show_weco_rules: Optional[List[int]] = None,
                     row_number: int = 1, column_number: int = 1,
                     clamp_control_limits: Optional[Tuple[float, float]] = None,
                     lsl: Optional[float] = None, usl: Optional[float] = None, **kwargs):
     '''
-    Draw one chart panel (or legacy SPC trace) into a (sub)plot of `fig`: data, WECO rule highlights, centerline,
+    Draw one chart panel into a (sub)plot of `fig`: data, WECO rule highlights, centerline,
     control limits and spec limits. Extra keyword arguments are passed to the data trace's `go.Scatter`.
     '''
     item = _drawable(trace)
@@ -178,14 +162,6 @@ def draw_spc_plotly(fig: go.Figure, trace: Union[Panel, SPCTrace], *, show_weco_
     )
 
 
-def _apply_xaxis_proxy(fig: go.Figure, xaxis_proxy: Optional[pd.Series], n_points: int, **selector):
-    '''Replace x tick labels with up to 25 evenly sampled labels from `xaxis_proxy`.'''
-    if xaxis_proxy is None:
-        return
-    proxy_sampled = xaxis_proxy.iloc[np.linspace(0, len(xaxis_proxy) - 1, num=min(25, n_points))]
-    fig.update_xaxes(tickmode='array', tickvals=proxy_sampled.index, ticktext=proxy_sampled, **selector)
-
-
 def _axis_title(user_title: Optional[str], symbol: str) -> str:
     return '<b>' + (f"{user_title}, " if user_title else '') + symbol + '</b>'
 
@@ -197,17 +173,15 @@ class _TwoPanelLayout:
     bottom_symbol: str
     bottom_clamp: Optional[Tuple[float, float]]
     top_secondary_y: bool  # adds a secondary y axis on the top panel, shifting the bottom panel to "yaxis3"
-    proxy_on_bottom_only: bool
 
 
-_XMR_LAYOUT = _TwoPanelLayout('X', 'mR', (0, float('Infinity')), top_secondary_y=False, proxy_on_bottom_only=True)
+_XMR_LAYOUT = _TwoPanelLayout('X', 'mR', (0, float('Infinity')), top_secondary_y=False)
 _XBAR = '<span style="text-decoration:overline">x</span>'
-_XR_LAYOUT = _TwoPanelLayout(_XBAR, 'R', (0, float('Infinity')), top_secondary_y=True, proxy_on_bottom_only=False)
-_XS_LAYOUT = _TwoPanelLayout(_XBAR, 'S', None, top_secondary_y=True, proxy_on_bottom_only=False)
+_XR_LAYOUT = _TwoPanelLayout(_XBAR, 'R', (0, float('Infinity')), top_secondary_y=True)
+_XS_LAYOUT = _TwoPanelLayout(_XBAR, 'S', (0, float('Infinity')), top_secondary_y=True)
 
 
-def _two_panel_figure(panels: tuple, xaxis_proxy: Optional[pd.Series], layout: _TwoPanelLayout,
-                      options: dict) -> go.Figure:
+def _two_panel_figure(panels: tuple, layout: _TwoPanelLayout, options: dict) -> go.Figure:
     '''Shared body of plot_xmr / plot_xr / plot_xs; `options` holds the public functions' keyword arguments.'''
     top, bottom = panels
     yaxis_titles = options['yaxis_titles'] or [None, None]
@@ -224,8 +198,6 @@ def _two_panel_figure(panels: tuple, xaxis_proxy: Optional[pd.Series], layout: _
         'yaxis_title': _axis_title(yaxis_titles[0], layout.top_symbol),
         f'{bottom_axis}_title': _axis_title(yaxis_titles[1], layout.bottom_symbol),
     })
-    _apply_xaxis_proxy(fig, xaxis_proxy, len(_drawable(top).values),
-                       **({'row': 2, 'col': 1} if layout.proxy_on_bottom_only else {}))
     if options.get('force_categorical'):
         fig.update_xaxes(type='category', categoryorder='category ascending')
     if options['xaxis_title']:
@@ -249,7 +221,7 @@ def plot_xmr(xmr: XmRResult, *, xaxis_title: Optional[str] = None, yaxis_titles:
     Individuals (X) and moving range (mR) chart as a two-row figure.
     Extra keyword arguments are passed to each data trace's `go.Scatter` (e.g. line_color, mode).
     '''
-    return _two_panel_figure((xmr.x, xmr.mr), None, _XMR_LAYOUT, {
+    return _two_panel_figure((xmr.x, xmr.mr), _XMR_LAYOUT, {
         'xaxis_title': xaxis_title, 'yaxis_titles': yaxis_titles, 'plotly_theme': plotly_theme,
         'show_weco_rules': show_weco_rules, 'force_categorical': force_categorical, 'lsl': lsl, 'usl': usl,
         'hover_customdata': hover_customdata, 'hover_template': hover_template, 'scatter_kwargs': scatter_kwargs,
@@ -265,14 +237,14 @@ def plot_xr(xr: XbarRResult, *, xaxis_title: Optional[str] = None, yaxis_titles:
     Subgroup averages (X-bar) and ranges (R) chart as a two-row figure.
     Extra keyword arguments are passed to each data trace's `go.Scatter` (e.g. line_color, mode).
     '''
-    return _two_panel_figure((xr.xbar, xr.r), None, _XR_LAYOUT, {
+    return _two_panel_figure((xr.xbar, xr.r), _XR_LAYOUT, {
         'xaxis_title': xaxis_title, 'yaxis_titles': yaxis_titles, 'plotly_theme': plotly_theme,
         'show_weco_rules': show_weco_rules, 'lsl': lsl, 'usl': usl,
         'hover_customdata': hover_customdata, 'hover_template': hover_template, 'scatter_kwargs': scatter_kwargs,
     })
 
 
-def plot_xs(xs: XSTraces, *, xaxis_title: Optional[str] = None, yaxis_titles: Optional[Sequence[str]] = None,
+def plot_xs(xs: XbarSResult, *, xaxis_title: Optional[str] = None, yaxis_titles: Optional[Sequence[str]] = None,
             plotly_theme: Optional[str] = 'seaborn', show_weco_rules: Optional[List[int]] = None,
             lsl: Optional[float] = None, usl: Optional[float] = None,
             hover_customdata: Optional[List[Any]] = None, hover_template: Optional[List[str]] = None,
@@ -281,7 +253,7 @@ def plot_xs(xs: XSTraces, *, xaxis_title: Optional[str] = None, yaxis_titles: Op
     Subgroup averages (X-bar) and standard deviations (S) chart as a two-row figure.
     Extra keyword arguments are passed to each data trace's `go.Scatter` (e.g. line_color, mode).
     '''
-    return _two_panel_figure(xs.traces, xs.xaxis_proxy, _XS_LAYOUT, {
+    return _two_panel_figure((xs.xbar, xs.s), _XS_LAYOUT, {
         'xaxis_title': xaxis_title, 'yaxis_titles': yaxis_titles, 'plotly_theme': plotly_theme,
         'show_weco_rules': show_weco_rules, 'lsl': lsl, 'usl': usl,
         'hover_customdata': hover_customdata, 'hover_template': hover_template, 'scatter_kwargs': scatter_kwargs,

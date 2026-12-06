@@ -3,10 +3,9 @@ import subprocess
 import sys
 
 
-CORE_MODULES = ['spc_core', 'spc_core.factors', 'spc_core.traces',
-                'spc_core.charts', 'spc_core.charts.xmr', 'spc_core.charts.xbar_r', 'spc_core.charts.p',
-                'spc_core.charts.subgroups', 'spc_core.charts.common', 'spc_core.rules', 'spc_core.traces.xs',
-                'spc_core.plotting']
+CORE_MODULES = ['spc_core', 'spc_core.factors', 'spc_core.charts', 'spc_core.charts.xmr', 'spc_core.charts.averages',
+                'spc_core.charts.xbar_r', 'spc_core.charts.xbar_s', 'spc_core.charts.p', 'spc_core.charts.subgroups',
+                'spc_core.charts.common', 'spc_core.rules', 'spc_core.plotting']
 OPTIONAL_LIBRARIES = ['scipy', 'plotly', 'matplotlib']
 
 

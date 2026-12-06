@@ -52,4 +52,4 @@ good-names-rgxs = ["^(get|antibias)_[A-Ea-e][0-9]?$"]
 
 [tool.pylint.design]
 max-args = 10  # plotting functions legitimately take many keyword-only styling options
-min-public-methods = 1  # chart classes are result holders exposing a single `traces` property
+min-public-methods = 1  # chart results are dataclasses exposing a single `to_frame` method

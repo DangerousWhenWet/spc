@@ -1,4 +1,5 @@
-'''Plotting backends: figures match the legacy `to_plotly()` output, and missing extras fail with a helpful message.'''
+'''Plotting backends: figures match the legacy `to_plotly()` output where the math did not change, and missing extras
+fail with a helpful message.'''
 # pylint: disable=missing-function-docstring  # test names are the documentation
 import importlib
 import json
@@ -8,24 +9,10 @@ import pandas as pd
 import pytest
 
 import _snapshot as snap
-from spc_core.charts import p_chart_from_flags, xbar_r_from_values, xmr
-from spc_core.traces.xs import XSTraces
+from spc_core.charts import p_chart_from_flags, xbar_r_from_values, xbar_s_from_values, xmr
 
 
 FIXTURE = json.loads(snap.FIXTURE_PATH.read_text())
-CASES = snap.chart_cases(FIXTURE['inputs'], None, None, XSTraces, None)
-
-
-@pytest.mark.parametrize('case', sorted(set(FIXTURE['figures']) & set(CASES)))
-def test_plotly_figure_matches_legacy(case):
-    pytest.importorskip('plotly')
-    plotly_backend = importlib.import_module('spc_core.plotting.plotly')
-    plotter = {
-        'xmr': plotly_backend.plot_xmr, 'xr': plotly_backend.plot_xr,
-        'xs': plotly_backend.plot_xs, 'p': plotly_backend.plot_p,
-    }[case.split('_')[0]]
-    figure = plotter(CASES[case](), **snap.PLOT_KWARGS, **snap.FIGURE_CASES[case])
-    snap.assert_matches(snap.normalize(snap.figure_dict(figure)), FIXTURE['figures'][case])
 
 
 def test_plotly_xmr_figure_matches_legacy_except_mr_zone_rule_highlights():
@@ -66,6 +53,19 @@ def test_plotly_xbar_r_draws_varying_limits_as_steps_and_constant_limits_as_labe
     assert sum(label.startswith('UCL') for label in labels) == 2
 
 
+def test_plotly_xbar_s_draws_varying_limits_as_steps_and_constant_limits_as_labelled_lines():
+    plotly_backend = _plotly()
+    variable = pd.DataFrame(FIXTURE['inputs']['subgroups_variable']['rows'])
+    figure = plotly_backend.plot_xs(xbar_s_from_values(variable['value'], variable['group']))
+    steps, _ = _limit_traces(figure)
+    assert len(steps) == 5  # UCL and LCL on the X-bar panel; UCL, LCL and the center line (c4 * sigma) on S
+    assert '<b>S</b>' in figure.layout.yaxis3.title.text
+    fixed = pd.DataFrame(FIXTURE['inputs']['subgroups_fixed']['rows'])
+    steps, labels = _limit_traces(plotly_backend.plot_xs(xbar_s_from_values(fixed['value'], fixed['group'])))
+    assert not steps
+    assert sum(label.startswith('UCL') for label in labels) == 2
+
+
 def test_plotly_p_chart():
     plotly_backend = _plotly()
     rows = pd.DataFrame(FIXTURE['inputs']['proportions_variable']['rows'])
@@ -89,7 +89,6 @@ def test_matplotlib_draws_zones_and_data():
     draw_spc_matplotlib(ax, result.mr)
     zone_a_high, zone_a_low = ax.get_lines()[-8:-6]  # lines are drawn zone by zone (high, low), then the data
     assert (zone_a_high.get_ydata()[0], zone_a_low.get_ydata()[0]) == (result.mr.ucl, 0)  # zone A = control limits
-    draw_spc_matplotlib(ax, CASES['xs_fixed']().x)  # legacy traces still supported
     rows = pd.DataFrame(FIXTURE['inputs']['subgroups_variable']['rows'])
     before = len(ax.get_lines())
     draw_spc_matplotlib(ax, xbar_r_from_values(rows['value'], rows['group']).xbar)  # limits vary with subgroup size
