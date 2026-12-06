@@ -90,11 +90,18 @@ def test_r_panel_for_unequal_sizes_follows_each_subgroups_size():
     assert result.r.center_line.nunique() == len(set(sizes)) > 1
 
 
+def test_default_sigma_method_is_precision_weighted():
+    means, ranges, sizes = _subgroups('xbar_variable_uwave')
+    default = xbar_r(means, ranges, sizes).xbar.sigma
+    pd.testing.assert_series_equal(default, xbar_r(means, ranges, sizes, sigma_method='mvlue').xbar.sigma)
+
+
 def test_uwave_and_mvlue_agree_for_equal_sizes_and_differ_otherwise():
     fixed = _subgroups('xbar_fixed_uwave')
-    assert xbar_r(*fixed).xbar.sigma.tolist() == pytest.approx(xbar_r(*fixed, sigma_method='mvlue').xbar.sigma.tolist())
+    assert xbar_r(*fixed, sigma_method='uwave').xbar.sigma.tolist() == pytest.approx(
+        xbar_r(*fixed, sigma_method='mvlue').xbar.sigma.tolist())
     variable = _subgroups('xbar_variable_uwave')
-    assert xbar_r(*variable).xbar.sigma.iloc[0] != pytest.approx(
+    assert xbar_r(*variable, sigma_method='uwave').xbar.sigma.iloc[0] != pytest.approx(
         xbar_r(*variable, sigma_method='mvlue').xbar.sigma.iloc[0], rel=1e-3)
 
 

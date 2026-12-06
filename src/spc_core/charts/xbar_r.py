@@ -42,9 +42,9 @@ def _factor(getter, sizes: pd.Series) -> pd.Series:
 def _sigma_from_ranges(ranges: pd.Series, sizes: pd.Series, method: SigmaMethod) -> float:
     '''
     Process sigma from subgroup ranges, each scaled by d2 for its own size:
-        uwave: the plain average of R_i / d2(n_i)                      (qcc's default, "UWAVE-R")
         mvlue: weighted by (d2(n_i) / d3(n_i))^2, the precision of each estimate, so larger subgroups count more
-               (qcc's "MVLUE-R")
+               (the default; qcc's "MVLUE-R")
+        uwave: the plain average of R_i / d2(n_i)                      (qcc's default, "UWAVE-R")
     Both equal R-bar / d2 when all subgroups have the same size.
     '''
     d2 = _factor(factors.get_d2, sizes)
@@ -115,7 +115,7 @@ def _r_panel(r: pd.Series, n: pd.Series, sigma_hat: float, rules: Iterable[int])
 
 def xbar_r(means: Union[pd.Series, Iterable[float]], ranges: Union[pd.Series, Iterable[float]],
            sizes: Union[pd.Series, Iterable[int]], baseline: Baseline = None, *, center: Optional[float] = None,
-           sigma: Optional[float] = None, sigma_method: SigmaMethod = 'uwave',
+           sigma: Optional[float] = None, sigma_method: SigmaMethod = 'mvlue',
            xbar_rules: Iterable[int] = (1, 2, 3, 4), r_rules: Iterable[int] = (1,)) -> XbarRResult:
     '''
     X-bar/R chart from per-subgroup summaries: each subgroup's mean, range and size, one value per subgroup in order.
@@ -123,7 +123,8 @@ def xbar_r(means: Union[pd.Series, Iterable[float]], ranges: Union[pd.Series, It
 
     From the baseline subgroups (default all):
         grand mean = size-weighted average of the means (= the mean of all baseline observations)
-        sigma-hat  = from the ranges, see `sigma_method` (_sigma_from_ranges)
+        sigma-hat  = from the ranges, each scaled by d2 for its size; by default weighted by the precision of each
+                     estimate (sigma_method='mvlue'), or a plain average ('uwave', qcc's default)
     Each subgroup i then gets limits for its own size n_i:
         X-bar: grand mean +/- 3 sigma-hat / sqrt(n_i)                        (= A2 * R-bar when sizes are equal)
         R:     center d2(n_i) sigma-hat, limits D1(n_i) and D2(n_i) sigma-hat (= R-bar, D3 and D4 R-bar when equal)
