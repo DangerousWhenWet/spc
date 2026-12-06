@@ -9,7 +9,9 @@ description = "Statistical process control (SPC) chart computations, with contro
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "Jeremy Bechen" }]
 requires-python = ">=3.11"
+keywords = ["statistical process control", "spc", "control chart", "quality", "shewhart", "western electric"]
 dependencies = [
     "numpy>=1.23.5",
     "pandas>=2.0",
@@ -18,11 +20,20 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Manufacturing",
     "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Mathematics",
 ]
+
+[project.urls]
+Homepage = "https://github.com/DangerousWhenWet/spc"
+Source = "https://github.com/DangerousWhenWet/spc"
+Issues = "https://github.com/DangerousWhenWet/spc/issues"
+Changelog = "https://github.com/DangerousWhenWet/spc/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 scipy = ["scipy>=1.10"]  # only to compute d2/d3-based factors beyond the shipped table (n > 200)
