@@ -165,3 +165,60 @@ def test_qcc_viscosity_examples(example, drop_batch_4, qcc_printed):
         # qcc's published chart flags groups 27-34 (beyond limits at 27, run rules after); groups are 1-based positions
         assert [i + 1 for i in np.flatnonzero(result.to_frame()['any_signal'])] == list(range(27, 35))
         assert [i + 1 for i in np.flatnonzero(result.x.signals['rule_1'])] == [27]
+
+
+def test_known_center_and_sigma_set_the_limits():
+    result = xmr(WHEELER_DEMO, center=60.0, sigma=10.0)
+    assert (result.x.center_line, result.x.ucl, result.x.lcl, result.x.sigma) == pytest.approx((60, 90, 30, 10))
+    d2, d3 = 2 / math.sqrt(math.pi), math.sqrt(2 - 4 / math.pi)  # exact factors for moving ranges of span 2
+    assert result.mr.center_line == pytest.approx(d2 * 10)
+    assert result.mr.ucl == pytest.approx((d2 + 3 * d3) * 10)  # ASTM D2 * sigma
+    assert result.mr.lcl == 0  # D1 = max(0, d2 - 3 d3) = 0
+    assert not result.baseline.any()  # nothing was estimated
+    expected_rule_1 = [abs(v - 60) > 30 for v in WHEELER_DEMO]
+    assert result.x.signals['rule_1'].tolist() == expected_rule_1
+
+
+def test_known_values_reproduce_the_estimated_chart():
+    estimated = xmr(WHEELER_DEMO)
+    known = xmr(WHEELER_DEMO, center=estimated.x.center_line, sigma=estimated.x.sigma)
+    for panel in ('x', 'mr'):
+        ours, theirs = getattr(known, panel), getattr(estimated, panel)
+        assert (ours.center_line, ours.ucl, ours.lcl, ours.sigma) == pytest.approx(
+            (theirs.center_line, theirs.ucl, theirs.lcl, theirs.sigma), rel=1e-12)
+        pd.testing.assert_frame_equal(ours.signals, theirs.signals)
+
+
+def test_known_center_with_estimated_sigma_uses_the_baseline():
+    result = xmr(WHEELER_DEMO, baseline=slice(0, 10), center=55.0)
+    reference = xmr(WHEELER_DEMO[:10])
+    assert result.x.center_line == 55.0
+    assert result.x.sigma == pytest.approx(reference.x.sigma)
+    assert result.mr.center_line == pytest.approx(reference.mr.center_line)
+    assert result.baseline.tolist() == [True] * 10 + [False] * 10
+
+
+def test_known_sigma_with_estimated_center():
+    result = xmr(WHEELER_DEMO, sigma=5.0)
+    assert result.x.center_line == pytest.approx(sum(WHEELER_DEMO) / len(WHEELER_DEMO))
+    assert result.x.ucl == pytest.approx(result.x.center_line + 15)
+    assert result.baseline.all()
+
+
+def test_known_values_need_no_moving_range():
+    result = xmr([5.0], center=4.0, sigma=1.0)  # a single point can be judged against standards
+    assert result.x.signals['rule_1'].tolist() == [False]
+    assert result.x.ucl == pytest.approx(7.0)
+
+
+@pytest.mark.parametrize('kwargs, message', [
+    ({'sigma': 0.0}, 'sigma must be a finite positive number'),
+    ({'sigma': -1.0}, 'sigma must be a finite positive number'),
+    ({'sigma': float('nan')}, 'sigma must be a finite positive number'),
+    ({'center': float('inf')}, 'center must be a finite number'),
+    ({'center': '50'}, 'center must be a finite number'),
+    ({'center': True}, 'center must be a finite number'),
+])
+def test_invalid_known_values_raise(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        xmr(WHEELER_DEMO, **kwargs)
