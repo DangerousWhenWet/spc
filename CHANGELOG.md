@@ -3,6 +3,10 @@
 All notable changes to spc-core. Versions follow [semantic versioning](https://semver.org/); while the version is 0.x,
 a minor release (0.2, 0.3, ...) may change the API.
 
+## Unreleased
+
+Nothing yet.
+
 ## 0.1.0 (2026-12-06)
 
 First release.

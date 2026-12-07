@@ -6,6 +6,11 @@ still there for anyone who pinned it), so the built files are checked thoroughly
 
 Release spc-core before superset-spc: superset-spc depends on it, and its release checks install it from PyPI.
 
+Between releases, main carries a development version: the next patch's (`0.1.1.dev0` after 0.1.0), or the next
+minor's (`0.2.0.dev0`) once main has a change that breaks the API, together with widening superset-spc's `spc-core`
+requirement. It sorts after the last release and before the next, so nothing built from main is mistaken for a
+release.
+
 ## Background, briefly
 
 - `python -m build` makes two files in `dist/`: a **wheel** (`.whl`, the installed files as a zip: what pip installs)
@@ -36,8 +41,8 @@ Release spc-core before superset-spc: superset-spc depends on it, and its releas
 
 ## Each release
 
-1. **Prepare** on a branch: set `__version__` in `src/spc_core/__init__.py`, and give the version's CHANGELOG.md entry
-   its date. Merge into main on Gitea.
+1. **Prepare** on a branch: set `__version__` in `src/spc_core/__init__.py` to the release version (e.g. `0.1.1.dev0`
+   becomes `0.1.1`), and give the version's CHANGELOG.md entry its date. Merge into main on Gitea.
 
 2. **Tag** the merge commit on main and push the tag to Gitea:
 
@@ -82,6 +87,9 @@ Release spc-core before superset-spc: superset-spc depends on it, and its releas
    entire-account token.
 
 8. Optionally, a GitHub release for the tag, with the CHANGELOG entry as its notes.
+
+9. **Open the next version**, committed straight to main: set `__version__` to the next patch's development version
+   (`0.1.1.dev0` after 0.1.0) and add an empty `## Unreleased` CHANGELOG section.
 
 ## If something is wrong after uploading
 
