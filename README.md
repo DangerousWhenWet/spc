@@ -1,31 +1,39 @@
 # spc-core
 
-Statistical process control (SPC) charts in Python: control limits and Western Electric rule signals for
+spc-core is a Python library for statistical process control (SPC) charts. It calculates the control limits and finds
+the signals of the Western Electric rules for these charts:
 
-- **XmR** (individuals and moving ranges)
-- **X̄-R** (subgroup averages and ranges)
-- **X̄-S** (subgroup averages and standard deviations)
-- **p** (proportion nonconforming)
+- XmR: individual values and moving ranges
+- X̄-R: subgroup averages and ranges
+- X̄-S: subgroup averages and standard deviations
+- p: proportion nonconforming
 
-Subgroups may vary in size: limits follow each subgroup's size. Results are pandas objects, and plotting is optional.
-The control chart factors are calculated from first principles rather than copied from printed tables (d₂ and d₃ by
-numerical integration over the normal distribution, c₄ from its closed form, and the A/B/D/E families from those), and
-the charts are tested against R's [qcc](https://cran.r-project.org/package=qcc) package and textbook examples.
+Subgroups can have different sizes. The limits of each subgroup change with the size of the subgroup. The results are
+pandas objects. Plots are optional.
 
-spc-core does the math behind [superset-spc](https://github.com/DangerousWhenWet/superset-spc), SPC charts for Apache
-Superset, and works on its own.
+spc-core calculates the control chart factors. It does not copy them from printed tables:
 
-> **Status:** alpha. The API may still change between 0.x releases.
+- d₂ and d₃: numerical integration over the normal distribution.
+- c₄: its closed form.
+- The A, B, D and E factors: from d₂, d₃ and c₄.
+
+The tests compare the charts with the R package [qcc](https://cran.r-project.org/package=qcc) and with textbook
+examples.
+
+spc-core does the calculations for [superset-spc](https://github.com/DangerousWhenWet/superset-spc), which adds SPC
+charts to Apache Superset. You can also use spc-core without Superset.
+
+> Status: alpha. The API can change between 0.x releases.
 
 ## Install
 
-The core depends only on numpy and pandas. Everything else is an optional extra:
+spc-core needs only numpy and pandas. The other dependencies are optional extras:
 
 ```bash
-pip install spc-core                # computation only
-pip install 'spc-core[plotly]'      # + spc_core.plotting.plotly
-pip install 'spc-core[matplotlib]'  # + spc_core.plotting.matplotlib
-pip install 'spc-core[scipy]'       # + d2/d3-based factors for subgroups larger than the shipped table (n > 200)
+pip install spc-core                # Calculations only.
+pip install 'spc-core[plotly]'      # Adds spc_core.plotting.plotly.
+pip install 'spc-core[matplotlib]'  # Adds spc_core.plotting.matplotlib.
+pip install 'spc-core[scipy]'       # Adds the factors for subgroups larger than the factor table (n > 200).
 ```
 
 ## Quick start
@@ -37,11 +45,12 @@ from spc_core.charts import xmr
 
 values = [49.6, 47.6, 49.9, 51.3, 47.8, 51.2, 52.6, 52.4, 53.6, 52.1]
 result = xmr(values)
-result.x.center_line, result.x.lcl, result.x.ucl   # natural process limits
-result.to_frame()                                  # one row per point: values, limits, rule signals
+result.x.center_line, result.x.lcl, result.x.ucl   # Natural process limits.
+result.to_frame()                                  # One row for each point: values, limits, rule signals.
 ```
 
-Measurements in subgroups (X̄-R, or X̄-S for larger subgroups), from raw values and a subgroup label for each:
+Measurements in subgroups (X̄-R, or X̄-S for larger subgroups). Give the measurements and the subgroup of each
+measurement:
 
 ```python
 import pandas as pd
@@ -55,22 +64,24 @@ chart = xbar_s_from_values(readings['diameter'], readings['lot'])
 chart.to_frame()[['n', 'xbar', 'xbar_ucl', 'xbar_lcl', 's', 's_ucl', 'any_signal']]
 ```
 
-`xbar_r` and `xbar_s` also take per-subgroup summaries (means, ranges or standard deviations, and sizes), e.g. as
-computed by a database. Proportion nonconforming, from counts per subgroup:
+`xbar_r` and `xbar_s` can also use a summary of each subgroup: the mean, the range or the standard deviation, and the
+size. For example, a database can calculate these summaries.
+
+Proportion nonconforming. Give the counts of each subgroup:
 
 ```python
 from spc_core.charts import p_chart
 
 chart = p_chart(nonconforming=[12, 15, 8, 10, 4, 7], sizes=[50, 60, 40, 50, 60, 40])
-chart.p.center_line   # 0.187: all nonconforming items (56) over all inspected (300)
+chart.p.center_line   # 0.187: all nonconforming items (56) divided by all inspected items (300).
 ```
 
-Every chart can compute its limits from a baseline (the first N points, or a mask) and apply them to later points, or
-take known values ("standards given"):
+All charts can calculate the limits from a baseline (the first N points, or a mask) and apply them to the subsequent
+points. All charts can also use known values ("standards given"):
 
 ```python
-xmr(values, baseline=slice(0, 6))      # limits from the first 6 points
-xmr(values, center=50.0, sigma=1.5)    # known center and sigma
+xmr(values, baseline=slice(0, 6))      # Limits from the first 6 points.
+xmr(values, center=50.0, sigma=1.5)    # Known center line and sigma.
 ```
 
 Plotting:
@@ -81,7 +92,7 @@ from spc_core.plotting.plotly import plot_xmr
 plot_xmr(result, show_weco_rules=[1, 2, 3, 4]).show()
 ```
 
-See [examples/](https://github.com/DangerousWhenWet/spc/tree/main/examples) for runnable demos of every chart.
+[examples/](https://github.com/DangerousWhenWet/spc/tree/main/examples) has a demonstration script for each chart.
 
 ## Development
 
@@ -91,10 +102,14 @@ python3 -m venv .venv
 .venv/bin/pytest
 ```
 
-The qcc reference results are regenerated with R; see
-[tests/fixtures/qcc_reference.R](https://github.com/DangerousWhenWet/spc/blob/main/tests/fixtures/qcc_reference.R).
-Releases: [RELEASING.md](https://github.com/DangerousWhenWet/spc/blob/main/RELEASING.md).
+To make the qcc reference results again, run
+[tests/fixtures/qcc_reference.R](https://github.com/DangerousWhenWet/spc/blob/main/tests/fixtures/qcc_reference.R)
+in R.
+
+- [CHANGELOG.md](https://github.com/DangerousWhenWet/spc/blob/main/CHANGELOG.md) lists the changes in each release.
+- [RELEASING.md](https://github.com/DangerousWhenWet/spc/blob/main/RELEASING.md) gives the release procedure.
+- [ROADMAP.md](https://github.com/DangerousWhenWet/spc/blob/main/ROADMAP.md) lists possible next steps.
 
 ## License
 
-Apache-2.0. See [LICENSE](https://github.com/DangerousWhenWet/spc/blob/main/LICENSE).
+Apache-2.0. Refer to [LICENSE](https://github.com/DangerousWhenWet/spc/blob/main/LICENSE).
