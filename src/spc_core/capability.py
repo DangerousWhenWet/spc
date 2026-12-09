@@ -8,6 +8,7 @@ import pandas as pd
 from spc_core.charts.xbar_r import XbarRResult
 from spc_core.charts.xbar_s import XbarSResult
 from spc_core.charts.xmr import XmRResult
+from spc_core.stages import StagedResult
 
 #: A chart result that capability can use: a chart of a measured value, with a process sigma.
 VariablesResult = Union[XmRResult, XbarRResult, XbarSResult]
@@ -137,8 +138,8 @@ def _overall(result: VariablesResult, values: Optional[Iterable[float]]):
     return None, None
 
 
-def capability(result: VariablesResult, lsl: Optional[float] = None, usl: Optional[float] = None, *,
-               values: Optional[Iterable[float]] = None) -> Capability:
+def capability(result: Union[VariablesResult, StagedResult], lsl: Optional[float] = None,
+               usl: Optional[float] = None, *, values: Optional[Iterable[float]] = None) -> Capability:
     '''
     Capability of the process of a variables chart (`xmr`, `xbar_r`, `xbar_s` and their `_from_values` forms) against
     spec limits `lsl` and `usl`. One spec limit is enough: then only the one-sided indices (Cpk, Ppk) have values.
@@ -149,7 +150,12 @@ def capability(result: VariablesResult, lsl: Optional[float] = None, usl: Option
     on an XmR chart the plotted values; on an X-bar/S chart they are calculated exactly from the subgroup means,
     standard deviations and sizes. An X-bar/R chart has no standard deviations, so Pp and Ppk need `values`, the
     individual observations (they also replace the values of the other charts when given).
+
+    For a chart with stages (`by_stage`), the capability is that of the last stage: the current process. Then `values`
+    are those of the last stage only.
     '''
+    if isinstance(result, StagedResult):
+        result = result.last
     low, high = _spec_limits(lsl, usl)
     center, sigma = _within(result)
     within = capability_indices(center, sigma, low, high)
