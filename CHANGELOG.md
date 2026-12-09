@@ -3,7 +3,7 @@
 All notable changes to spc-core. Versions follow [semantic versioning](https://semver.org/); while the version is 0.x,
 a minor release (0.2, 0.3, ...) may change the API.
 
-## Unreleased
+## 0.1.1 (2026-12-09)
 
 - Stages (`spc_core.stages`): `by_stage(chart, stages, *inputs)` gives each stage of the process (a run of points with
   the same label, for example a product revision) its own limits, on one chart. Each stage equals its separate chart:
