@@ -84,6 +84,22 @@ xmr(values, baseline=slice(0, 6))      # Limits from the first 6 points.
 xmr(values, center=50.0, sigma=1.5)    # Known center line and sigma.
 ```
 
+A process change, for example a new product revision, moves the process. Give each point its stage, and each stage
+gets its own limits, from its own points. The old points keep the limits of their stage:
+
+```python
+from spc_core.stages import by_stage
+
+stages = ['Rev A'] * 5 + ['Rev B'] * 5
+staged = by_stage(xmr, stages, values)
+staged.to_frame()        # As xmr(values).to_frame(), with the limits of each stage and a `stage` column.
+staged.stages[1].result  # The chart of stage 'Rev B' only: equal to xmr(values[5:]).
+```
+
+A new stage starts where the label changes. The rules restart at each stage. `by_stage` works with all charts; give
+the inputs of the chart after the stages (`by_stage(xbar_r, stages, means, ranges, sizes)`). A baseline applies in
+each stage: `baseline=slice(0, 20)` uses the first 20 points of each stage.
+
 Capability compares the spread of the process with the spec limits. Give the result of a variables chart (XmR, X̄-R
 or X̄-S):
 
@@ -98,7 +114,7 @@ capability(result, usl=58).cpk   # 1.44: with one spec limit, only the one-sided
 ```
 
 Cp and Cpk agree with `process.capability` of the R package qcc. For an X̄-R chart, give the individual measurements
-(`values=`) to get Pp and Ppk.
+(`values=`) to get Pp and Ppk. For a chart with stages, the capability is that of the last stage.
 
 Plotting:
 

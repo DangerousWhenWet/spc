@@ -5,6 +5,9 @@ a minor release (0.2, 0.3, ...) may change the API.
 
 ## Unreleased
 
+- Stages (`spc_core.stages`): `by_stage(chart, stages, *inputs)` gives each stage of the process (a run of points with
+  the same label, for example a product revision) its own limits, on one chart. Each stage equals its separate chart:
+  the rules restart and the baseline applies in each stage. `capability` of a staged chart uses the last stage.
 - `capability` (`spc_core.capability`): Cp, Cpk, Pp and Ppk of an XmR, X̄-R or X̄-S chart, with one or two spec limits,
   and the number of baseline points with signals. Cp and Cpk tested against qcc `process.capability`.
   `capability_indices` gives the indices for any center and sigma, and `overall_from_summaries` the mean and
