@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from spc_core import factors
-from spc_core.capability import capability, capability_indices
+from spc_core.capability import capability, capability_indices, overall_from_summaries
 from spc_core.charts import p_chart, xbar_r, xbar_r_from_values, xbar_s, xmr
 
 QCC = json.loads((pl.Path(__file__).parent / 'fixtures' / 'qcc_reference.json').read_text())
@@ -129,3 +129,10 @@ def test_capability_indices_formulas():
     assert capability_indices(10.0, 1.0, lsl=4.0) == (None, 2.0, None, 2.0)
     with pytest.raises(ValueError):
         capability_indices(10.0, 0.0, 7.0, 13.0)
+
+
+def test_overall_from_summaries_equals_the_raw_observations():
+    mean, std = overall_from_summaries(RINGS.mean(axis=1), RINGS.std(axis=1, ddof=1), [5] * 25)
+    assert mean == pytest.approx(RINGS.mean(), rel=1e-12) and std == pytest.approx(RINGS.std(ddof=1), rel=1e-12)
+    assert overall_from_summaries([1.0, 2.0], [float('nan'), 0.5], [3, 2]) == (None, None)
+    assert overall_from_summaries([1.0], [float('nan')], [1]) == (None, None)
