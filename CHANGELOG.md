@@ -7,7 +7,8 @@ a minor release (0.2, 0.3, ...) may change the API.
 
 - `capability` (`spc_core.capability`): Cp, Cpk, Pp and Ppk of an XmR, X̄-R or X̄-S chart, with one or two spec limits,
   and the number of baseline points with signals. Cp and Cpk tested against qcc `process.capability`.
-  `capability_indices` gives the indices for any center and sigma.
+  `capability_indices` gives the indices for any center and sigma, and `overall_from_summaries` the mean and
+  standard deviation of all observations from subgroup summaries.
 
 ## 0.1.0 (2026-12-06)
 

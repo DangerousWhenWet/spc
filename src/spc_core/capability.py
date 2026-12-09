@@ -1,6 +1,6 @@
 '''Process capability: how the spread of a process compares with its specification limits.'''
 from dataclasses import dataclass
-from typing import Iterable, NamedTuple, Optional, Union
+from typing import Iterable, NamedTuple, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -102,13 +102,17 @@ def _within(result: VariablesResult):
     raise TypeError(f'capability needs an XmR, X-bar/R or X-bar/S chart result; got {type(result).__name__}')
 
 
-def _overall_from_summaries(result: XbarSResult):
+def overall_from_summaries(means: Iterable[float], stds: Iterable[float],
+                           sizes: Iterable[float]) -> Tuple[Optional[float], Optional[float]]:
     '''
-    (mean, standard deviation) of all observations, exactly, from the subgroup means, standard deviations and sizes:
-    the total sum of squares is the sum within the subgroups plus the sum between them.
+    (mean, standard deviation) of all observations, exactly, from the subgroup means, standard deviations (n - 1) and
+    sizes: the total sum of squares is the sum within the subgroups plus the sum between them. A subgroup of one
+    observation may have a missing standard deviation. (None, None) when a standard deviation of a larger subgroup is
+    missing, or when there are fewer than two observations. Use it with `capability_indices` for Pp and Ppk when only
+    subgroup summaries are available.
     '''
-    means, stds = result.xbar.values.to_numpy(dtype=float), result.s.values.to_numpy(dtype=float)
-    sizes = result.sizes.to_numpy(dtype=float)
+    means, stds = np.asarray(list(means), dtype=float), np.asarray(list(stds), dtype=float)
+    sizes = np.asarray(list(sizes), dtype=float)
     present = ~np.isnan(means)
     means, stds, sizes = means[present], np.where(sizes[present] < 2, 0.0, stds[present]), sizes[present]
     total = sizes.sum()
@@ -129,7 +133,7 @@ def _overall(result: VariablesResult, values: Optional[Iterable[float]]):
             return None, None
         return float(data.mean()), float(data.std(ddof=1))
     if isinstance(result, XbarSResult):
-        return _overall_from_summaries(result)
+        return overall_from_summaries(result.xbar.values, result.s.values, result.sizes)
     return None, None
 
 
