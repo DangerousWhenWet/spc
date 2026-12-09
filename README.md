@@ -84,6 +84,22 @@ xmr(values, baseline=slice(0, 6))      # Limits from the first 6 points.
 xmr(values, center=50.0, sigma=1.5)    # Known center line and sigma.
 ```
 
+Capability compares the spread of the process with the spec limits. Give the result of a variables chart (XmR, X̄-R
+or X̄-S):
+
+```python
+from spc_core.capability import capability
+
+c = capability(result, lsl=44, usl=58)
+c.cp, c.cpk           # 1.402, 1.364: from the center line and sigma-hat of the chart (variation within subgroups).
+c.pp, c.ppk           # 1.147, 1.116: from the standard deviation of all values (total variation).
+c.baseline_signals    # 0: the points used for the limits have no signals. Capability needs a stable process.
+capability(result, usl=58).cpk   # 1.44: with one spec limit, only the one-sided index.
+```
+
+Cp and Cpk agree with `process.capability` of the R package qcc. For an X̄-R chart, give the individual measurements
+(`values=`) to get Pp and Ppk.
+
 Plotting:
 
 ```python
